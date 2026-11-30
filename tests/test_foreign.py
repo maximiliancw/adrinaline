@@ -186,3 +186,10 @@ def test_init_force_keeps_a_foreign_0001(initialized):
     assert error_code(initialized.adr("init", "--force", "--json")) == (3, "not-imported")
     assert path.read_bytes() == before
     assert template.read_bytes() == template_before
+
+
+def test_init_force_overwrites_an_undecodable_0001(initialized):
+    path = initialized.adr_dir / "0001-record-architecture-decisions.md"
+    path.write_bytes(b"\xff\xfe\x00")
+    assert initialized.adr("init", "--force", "--json").code == 0
+    assert path.read_text(encoding="utf-8").startswith("---")
