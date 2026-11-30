@@ -88,6 +88,14 @@ Never rewrite the decision of an accepted ADR. Instead:
 
 End the commit message with a trailer naming the ADRs the change follows: `ADR: N`, or `ADR: 3, 7` for several. A change to files an ADR governs that follows none of them gets `ADR-Exempt: reason` instead. `adr check --diff <base>` warns `uncited-change` for governed commits without either and lists exemptions as `exempt-change` notes; `adr trace N` lists the commits citing an ADR.
 
+## Foreign ADRs
+
+ADRs written in another format (adr-tools, MADR 2–4, a team's own header) are read in place:
+`adr list --json` shows them with `"format": "foreign"` and `adr check` warns `foreign-format`.
+They are read-only. Never convert them by hand; run `adr import` (a dry run), show the plan and ask
+the human before `adr import --write`. When `check` names a field it could not read, ask the human
+for the value and add that frontmatter key to the file.
+
 ## Before finishing
 
 Run `adr check` (`--fix` repairs mechanical findings). Fix every error it reports.

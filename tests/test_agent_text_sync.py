@@ -15,5 +15,6 @@ def test_skill_and_prime_rules_share_the_workflow():
         "adr review N",
         "ADR: N",
         "ADR-Exempt:",
+        "adr import --write",
     ):
         assert phrase in skill and phrase in RULES, phrase

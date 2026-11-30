@@ -193,3 +193,14 @@ def test_init_force_overwrites_an_undecodable_0001(initialized):
     path.write_bytes(b"\xff\xfe\x00")
     assert initialized.adr("init", "--force", "--json").code == 0
     assert path.read_text(encoding="utf-8").startswith("---")
+
+
+def test_prime_names_foreign_adrs(initialized):  # design criterion 47
+    plain = initialized.adr("prime")
+    assert "foreign" not in plain.out.split("## Decisions in force")[0]
+    assert initialized.adr("prime", "--json").json()["foreign"] == 0
+    madr2(initialized, 2, "queue")
+    text = initialized.adr("prime").out
+    assert "Read-only, in a foreign format: 1." in text
+    assert "adr import --write" in text
+    assert initialized.adr("prime", "--json").json()["foreign"] == 1

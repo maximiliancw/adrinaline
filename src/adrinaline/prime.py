@@ -18,6 +18,7 @@ RULES = """\
 - Look things up: `adr show N`, `adr list --status accepted`, `adr graph N`, `adr graph N --reverse`.
 - After revisiting a decision, record it: `adr review N --until YYYY-MM-DD`. Never record a review you did not do.
 - Cite the ADRs a commit follows with a trailer, `ADR: N` (several: `ADR: 3, 7`); for a change to governed files that follows none, add `ADR-Exempt: reason`. `adr trace N` lists the citing commits.
+- ADRs whose `format` is `foreign` are read-only: never convert them by hand; run `adr import` (a dry run), show the plan and ask the human before `adr import --write`.
 - Run `adr check` before you finish. Every command accepts `--json`."""
 
 
@@ -87,6 +88,7 @@ class Briefing:
     proposed: list[Adr]
     counts: dict[str, int]
     review: list[Finding]
+    foreign: int
 
 
 def briefing(
@@ -111,9 +113,16 @@ def briefing(
     counter = Counter(adr.status.value for adr in graph.adrs)
     counts = {s.value: counter[s.value] for s in Status if counter[s.value]}
     summary = ", ".join(f"{n} {status}" for status, n in counts.items()) or "none yet"
+    foreign = sum(1 for adr in graph.adrs if not adr.native)
+    summary_line = f"ADRs live in `{dir_label}`: {summary}." + (
+        f" Read-only, in a foreign format: {foreign}. "
+        "Ask the human before running `adr import --write`."
+        if foreign
+        else ""
+    )
     parts = [
         "# ADR briefing",
-        f"ADRs live in `{dir_label}`: {summary}.",
+        summary_line,
         "## Decisions in force",
         "\n".join(entry(graph, adr) for adr in shown) or "None.",
     ]
@@ -127,4 +136,4 @@ def briefing(
         "## Using adr",
         RULES,
     ]
-    return Briefing("\n\n".join(parts), shown, omitted, proposed, counts, review or [])
+    return Briefing("\n\n".join(parts), shown, omitted, proposed, counts, review or [], foreign)

@@ -647,6 +647,7 @@ def cmd_prime(ctx: Ctx) -> None:
     data = {
         "dir": ctx.out.rel(ctx.loc.dir),
         "counts": b.counts,
+        "foreign": b.foreign,
         "in_force": rows(b.shown),
         "omitted": b.omitted,
         "needs_review": [asdict(f) | {"path": ctx.out.rel(Path(f.path))} for f in b.review],
