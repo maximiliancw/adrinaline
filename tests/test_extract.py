@@ -1,0 +1,260 @@
+import datetime as dt
+from pathlib import Path
+
+import pytest
+
+from adrinaline.extract import extract, native_shaped
+
+D = dt.date
+GIT_DAY = D(2024, 1, 2)
+
+
+def run(name: str, text: str, dates: dict | None = None):
+    return extract(Path("d") / name, text, lambda: dates or {})
+
+
+MADR2 = (
+    "# Use a cache\n\n* Status: accepted\n* Deciders: Ada, Grace\n* Date: 2019-05-01\n\n"
+    "## Context and Problem Statement\n\nText.\n"
+)
+
+# name, text, expected number, expected title, expected meta subset, expected amended_by
+CASES = {
+    "adr-tools": (
+        "0002-use-a-queue.md",
+        "# 2. Use a queue\n\nDate: 2016-02-12\n\n## Status\n\nAccepted\n\n"
+        "Supercedes [1. Use files](0001-use-files.md)\n\n## Context\n\nText.\n",
+        2,
+        "Use a queue",
+        {"status": "accepted", "date": D(2016, 2, 12), "supersedes": [1]},
+        [],
+    ),
+    "adr-tools-superseded": (
+        "0001-use-files.md",
+        "# 1. Use files\n\nDate: 2015-01-01\n\n## Status\n\n"
+        "Superceded by [2. Use a queue](0002-use-a-queue.md)\n",
+        1,
+        "Use files",
+        {"status": "superseded", "superseded-by": [2]},
+        [],
+    ),
+    "madr2": (
+        "0003-use-a-cache.md",
+        MADR2,
+        3,
+        "Use a cache",
+        {"status": "accepted", "date": D(2019, 5, 1), "decision-makers": ["Ada", "Grace"]},
+        [],
+    ),
+    "crlf": (
+        "0003-use-a-cache.md",
+        MADR2.replace("\n", "\r\n"),
+        3,
+        "Use a cache",
+        {"status": "accepted", "date": D(2019, 5, 1), "decision-makers": ["Ada", "Grace"]},
+        [],
+    ),
+    "madr3-capitalised": (
+        "0004-use-x.md",
+        "---\nstatus: Accepted\ndate: 2022-01-02\ndeciders: Ada\n---\n# Use X\n",
+        4,
+        "Use X",
+        {"status": "accepted", "date": D(2022, 1, 2), "decision-makers": ["Ada"], "deciders": None},
+        [],
+    ),
+    "madr4-without-date": (
+        "0005-use-y.md",
+        "---\nstatus: proposed\ndecision-makers: [Ada]\n---\n# Use Y\n",
+        5,
+        "Use Y",
+        {"status": "proposed", "date": GIT_DAY, "decision-makers": ["Ada"]},
+        [],
+    ),
+    "log4brains-template": (
+        "0006-use-z.md",
+        "# Use Z\n\n- Status: draft\n- Deciders: Ada\n- Date: 2021-03-04\n- Tags: queue, infra\n\n"
+        "## Context\n",
+        6,
+        "Use Z",
+        {"status": "proposed", "date": D(2021, 3, 4), "tags": ["queue", "infra"]},
+        [],
+    ),
+    "status-section-with-date": (
+        "adr-003-use-a-port.md",
+        "# ADR-003: Use a port\n\n### Status\nAccepted · 2025-09-14\n\n### Context\nText.\n",
+        3,
+        "Use a port",
+        {"status": "accepted", "date": D(2025, 9, 14)},
+        [],
+    ),
+    "invalid-yaml-frontmatter": (
+        "0050-even-spacing.md",
+        '---\nid: ADR-0050\ntitle: "Even spacing"\nstatus: superseded: [ADR-0064](./0064-x.md)\n'
+        "date: 2026-11-13\nsupersedes: [ADR-0048](./0048-y.md)\ntags: [core, worldgen]\n---\n\n"
+        "# ADR-0050: Even spacing\n\n## Context\n",
+        50,
+        "Even spacing",
+        {
+            "status": "superseded",
+            "date": D(2026, 11, 13),
+            "superseded-by": [64],
+            "supersedes": [48],
+            "tags": ["core", "worldgen"],
+            "id": "ADR-0050",
+            "title": "Even spacing",
+        },
+        [],
+    ),
+    "compound-status": (
+        "0004-use-a-gateway.md",
+        "# 0004: Use a gateway\n\nStatus: accepted; context amended by 0008 (gateway change); "
+        "amended by 0011 (masking)\nDeciders: the owner\n\n## Context\n",
+        4,
+        "Use a gateway",
+        {"status": "accepted", "date": GIT_DAY, "decision-makers": ["the owner"]},
+        [8, 11],
+    ),
+    "blockquote-header": (
+        "0005-data-store.md",
+        '---\nadr: 0005\ntitle: "Data store"\nstatus: Accepted\ndate: 2026-09-08\ndeciders: Ada\n'
+        "supersedes: []\nsuperseded-by: []\ntags: [architecture]\n---\n\n"
+        "# ADR-0005 — Data store\n\n> **Status:** Accepted · **Date:** 2026-09-08 · "
+        "**Deciders:** Ada\n>\n> Supersedes: — · Superseded by: —\n\n## Context\n",
+        5,
+        "Data store",
+        {
+            "status": "accepted",
+            "date": D(2026, 9, 8),
+            "decision-makers": ["Ada"],
+            "supersedes": None,
+            "superseded-by": None,
+        },
+        [],
+    ),
+    "related-links-with-asides": (
+        "0010-map-roles.md",
+        "# ADR-0010 — Map roles\n\n- **Status:** Superseded by ADR-0018\n- **Date:** 2026-06-22\n"
+        "- **Related:** [ADR-0008](./0008-a.md) (team model), [ADR-0009](./0009-b.md) (theming), "
+        "[ROADMAP.md](../../ROADMAP.md)\n\n## Context\n",
+        10,
+        "Map roles",
+        {"status": "superseded", "superseded-by": [18], "relates-to": [8, 9]},
+        [],
+    ),
+    "amended-by-bullet": (
+        "0042-prebuilt-store.md",
+        "# 42. Prebuilt store\n\n- Status: Accepted\n- Date: 2026-06-22\n"
+        "- **Amended by [ADR 0061](0061-full.md):** the manifest becomes\n  multi-catalog.\n\n"
+        "## Context\n",
+        42,
+        "Prebuilt store",
+        {"status": "accepted", "amends": None},
+        [61],
+    ),
+    "table": (
+        "0007-use-t.md",
+        "# Use T\n\n| Field | Value |\n|---|---|\n| Status | Rejected |\n| Date | 2020-01-01 |\n\n"
+        "## Context\n",
+        7,
+        "Use T",
+        {"status": "rejected", "date": D(2020, 1, 1)},
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_dialects(case):
+    name, text, number, title, meta, amended_by = CASES[case]
+    x = run(name, text, {name: GIT_DAY})
+    assert x.problems == []
+    assert (x.number, x.title, x.amended_by) == (number, title, amended_by)
+    assert {key: x.meta.get(key) for key in meta} == meta
+
+
+def test_sources_name_frontmatter_lines_and_git():
+    x = run("0005-use-y.md", "---\nstatus: proposed\n---\n# Use Y\n", {"0005-use-y.md": GIT_DAY})
+    assert x.sources == {"status": "frontmatter", "date": "git"}
+    x = run("0003-use-a-cache.md", MADR2)
+    assert x.sources == {"status": "line 3", "date": "line 5"}
+
+
+def test_git_dates_are_read_only_when_needed():
+    def boom():
+        raise AssertionError("dates() called")
+
+    assert extract(Path("d/0003-use-a-cache.md"), MADR2, boom).problems == []
+
+
+def test_unknown_status_is_a_problem_naming_the_line():
+    x = run("0008-p.md", "# Use P\n\n- Status: ⚠️ Partially implemented\n- Date: 2026-03-12\n")
+    assert x.problems == ["status 'Partially' (line 3) is not a known status"]
+
+
+def test_missing_fields_are_problems():
+    x = run("0008-p.md", "nothing here\n")
+    assert len(x.problems) == 3  # title, status, date
+    assert any("title" in p for p in x.problems)
+    assert any("status" in p for p in x.problems)
+    assert any("date" in p for p in x.problems)
+
+
+def test_frontmatter_wins_and_a_disagreeing_line_is_a_conflict():
+    x = run(
+        "0009-c.md", "---\nstatus: accepted\n---\n# Use C\n\n- Status: Draft\n- Date: 2020-01-01\n"
+    )
+    assert x.meta["status"] == "accepted" and x.meta["date"] == D(2020, 1, 1)
+    assert x.conflicts == ["status: accepted (frontmatter) but proposed (line 6)"]
+
+
+def test_keyword_without_reference():
+    x = run(
+        "0011-k.md",
+        "# K\n\n- Status: accepted\n- Date: 2020-01-01\n"
+        "- Related: see the RFC (link) and [spec](../SPEC.md)\n",
+    )
+    assert x.problems == [] and "relates-to" not in x.meta
+
+
+def test_number_from_frontmatter_id_or_heading():
+    assert run("use-x.md", "# ADR-7: Use X\n").number == 7
+    assert run("use-x.md", "---\nid: ADR-0009\n---\n# Use X\n").number == 9
+    assert run("notes.md", "# Notes\n").number is None
+
+
+@pytest.mark.parametrize(
+    ("heading", "title"),
+    [
+        ("42. A", "A"),
+        ("0004: A", "A"),
+        ("ADR-003: A", "A"),
+        ("ADR-0010 — A", "A"),
+        ("ADR 7 - A", "A"),
+        ("ADR: A", "A"),
+        ("3-tier caching", "3-tier caching"),
+        ("ADRs everywhere", "ADRs everywhere"),
+    ],
+)
+def test_title_prefixes(heading, title):
+    assert run("0001-a.md", f"# {heading}\n").title == title
+
+
+def test_stem_drops_the_number_prefix():
+    assert run("adr-003-use-a-port.md", "# X\n").stem == "use-a-port"
+    assert run("0042-prebuilt-store.md", "# X\n").stem == "prebuilt-store"
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "shaped"),
+    [
+        ("0001-a.md", "---\nstatus: accepted\ndate: 2020-01-01\n---\n# A\n", True),
+        ("0001-a.md", "---\nstatus: acceptd\ndate: 2020-01-01\n---\n# A\n", False),
+        ("0001-a.md", "---\nstatus: Accepted\ndate: 2020-01-01\n---\n# A\n", False),
+        ("0001-a.md", "---\nstatus: accepted\n---\n# A\n", False),
+        ("0001-a.md", "---\nstatus: [accepted]\ndate: 2020-01-01\n---\n# A\n", False),
+        ("adr-001-a.md", "---\nstatus: accepted\ndate: 2020-01-01\n---\n# A\n", False),
+        ("0001-a.md", "# A\n", False),
+    ],
+)
+def test_native_shaped(name, text, shaped):
+    assert native_shaped(name, text) is shaped
