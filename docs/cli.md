@@ -23,7 +23,7 @@ Human output is coloured on a terminal; it is plain when stdout is not a TTY, wh
 
 | Command | Options | What it does |
 |---|---|---|
-| `init` | `--force` overwrites the template and ADR 0001; `--agents` adds the `adr prime` line to `AGENTS.md` and installs the skill into the skill dir of each detected agent (`.claude/skills/adr` for Claude Code, also detected by `~/.claude/CLAUDE.md`, `.agents/skills/adr` for Codex, Cursor and Copilot) without asking | create the ADR directory, template and ADR 0001, print the next steps; on a terminal, offer to wire the coding agent |
+| `init` | `--force` overwrites the template and ADR 0001 (refused with `not-imported` when 0001 is a foreign ADR); `--agents` adds the `adr prime` line to `AGENTS.md` and installs the skill into the skill dir of each detected agent (`.claude/skills/adr` for Claude Code, also detected by `~/.claude/CLAUDE.md`, `.agents/skills/adr` for Codex, Cursor and Copilot) without asking | create the ADR directory, template and ADR 0001, print the next steps; on a terminal, offer to wire the coding agent |
 | `new [TITLE]` | `--accepted`, `--tag TAG...`, `--scope GLOB...`, `--review-by DATE`, `--body-file PATH` (`-` = stdin), `--edit`, `--supersedes REF...`, `--amends REF...`, `--depends-on REF...`, `--relates-to REF...`, `--force` supersedes ADRs that are not accepted | create a new ADR; on a terminal without TITLE, prompt for title, supersedes and scope |
 | `show REF` | `--raw` prints the file verbatim | show one ADR |
 | `list` | `--status STATUS...`, `--tag TAG...` | list ADRs |
@@ -57,7 +57,7 @@ Read commands (`--at` allowed): `show`, `list`, `index`, `graph`, `log`,
 Domain error codes: `not-found`, `ambiguous`, `invalid-transition`, `cycle`,
 `self-relation`, `no-adr-dir`, `exists`, `no-git`, `bad-revision`,
 `bad-scope`, `bad-config`, `bad-template`, `bad-filename`,
-`bad-relation`, `bad-date` (`new --review-by`, `review --until`), `io`, or a check code such as
+`bad-relation`, `bad-date` (`new --review-by`, `review --until`), `not-imported` (a command would write a foreign ADR), `io`, or a check code such as
 `no-title` when `new --edit` re-reads the edited file.
 
 ## Check codes
@@ -69,6 +69,8 @@ Errors: `no-frontmatter`, `missing-field`, `bad-field`, `bad-status`,
 
 Warnings (fail only with `--strict`): `bad-filename`, `number-gap`,
 `no-template`, `unknown-relation-key`, `scope-matches-nothing`,
+`foreign-format` (an ADR in another format, read-only), `conflict` (a foreign ADR gives `status`, `date`,
+`decision-makers` or `tags` twice with different values; the first source wins),
 `scoped-change` (only with `--diff`), `uncited-change` (only with `--diff`: a
 commit touching governed files cites none of their ADRs), `review-overdue` (an ADR in force has
 a `review-by` in the past), `stale-decision` (only when `drift-commits` is
@@ -80,7 +82,13 @@ another `adr` release).
 Notes (never fail): `exempt-change` (only with `--diff`: such a commit
 carries `ADR-Exempt: reason`).
 
+A file that carries a number but cannot be read as an ADR is an error with the code the native parse gives for it (`no-frontmatter`, `missing-field`, …); its message names what could not be read.
+
 [SPEC §11](SPEC.md#11-validation-adr-check) gives each code's condition.
+
+## Foreign ADRs
+
+ADRs in other formats (adr-tools, MADR 2–4, a team's own header) in the ADR directory are read in place: `list`, `show`, `graph`, `prime`, `check` and the other read commands treat them like native ADRs, and their JSON object has `"format": "foreign"`. They are never written. `accept`, `reject`, `deprecate`, `review`, `renumber`, `supersede`, `new --supersedes`, `link` and `unlink` (when the ADR that stores the relation is foreign) and `init --force` (when 0001 is foreign) exit 3 with `not-imported`; `check --fix` skips them. `new --amends`, `--depends-on` and `--relates-to` may target a foreign ADR. `adr import` converts them to the native format. [SPEC §4](SPEC.md#foreign-adrs) gives the extraction rules.
 
 ## Finding the ADR directory
 

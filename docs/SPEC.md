@@ -31,12 +31,13 @@ agents both read reliably.
   `adr review`, `check` warnings), deterministically and from git alone.
 - G10: Commits cite the decisions they follow: `ADR:` and `ADR-Exempt:`
   trailers (§13) feed `adr trace` and the `uncited-change` check.
+- G11: ADRs in other formats (adr-tools, MADR 2–4, custom headers) work at once:
+  read in place, read-only, and converted on demand (§4, "Foreign ADRs").
 
 ### Non-goals (v1)
 
-- Importing existing ADR sets (adr-tools, Nygard style). `adr check` names, per file, the
-  frontmatter that is missing (status and date, read from the adr-tools header where present);
-  fixing an import is manual (`check --fix` only repairs mechanical findings, §11).
+- Reading relations from body prose, numbering ADRs that carry no number of their
+  own (in the file name, an `id` or `adr` key, or the title).
 - TOML frontmatter.
 - A plugin system, an MCP server, a web UI or a static-site generator.
 - An interactive graph viewer. Planned for v2 as `adr graph --format html`
@@ -83,6 +84,7 @@ src/adrinaline/
   __init__.py      version
   model.py         Adr, Status; pydantic models and transition rules
   frontmatter.py   split/parse/render Markdown + YAML frontmatter (ruamel)
+  extract.py       read foreign ADR formats field by field (§4)
   repo.py          locate ADR dir, load all ADRs, resolve references,
                    allocate numbers, atomic writes, relation updates
   graph.py         AdrGraph: nodes, typed edges, derived inverses,
@@ -117,10 +119,10 @@ commands all query that graph instead of reading files themselves.
   numbers above 9999 widen naturally (`10000-…`). `slug` is lowercase ASCII,
   words joined by `-`, derived from the title at creation.
 - Template: `docs/adr/.template.md` (hidden, so it never appears as an ADR).
-- Files in the directory that do not match `^\d{4,}-[a-z0-9]+(-[a-z0-9]+)*\.md$`
-  (no leading, trailing or doubled hyphens in the slug) are
-  ignored by all commands except `check`, which reports them as warnings
-  (`README.md` and dotfiles are exempt).
+- Dotfiles, `README.md`, `index.md` and `template.md` (any case) are skipped. Any other
+  file that does not parse as a native ADR is read as a foreign ADR (below) when it is
+  `.md`; a file without an ADR number is ignored by all commands except `check`, which
+  reports it as `bad-filename`.
 - Number and slug live only in the filename; they are never duplicated in
   frontmatter.
 
@@ -199,6 +201,138 @@ with `bad-template` and writes nothing.
   + `os.replace`), not with `O_EXCL`.
 - Block-style YAML lists are re-indented (and flow lists kept) on rewrite; this
   formatting change is accepted.
+
+### Foreign ADRs
+
+An ADR directory may hold files written in other formats: adr-tools and Nygard files, MADR 2
+bullets, MADR 3 and 4 frontmatter with other keys, or a team's own header. `adr` reads them in
+place, field by field, and never writes them; `adr import` is the converter. What the read view
+shows for a foreign file is what a conversion writes.
+
+#### Native and foreign files
+
+- Candidates: every non-hidden `.md` file directly in the ADR directory except `README.md`,
+  `index.md` and `template.md` (any case).
+- **Native:** the file parses as described above.
+- **Native-shaped:** the name matches `NNNN-slug.md` and the frontmatter is a valid YAML mapping
+  with a `status` from the native set and a `date` key. Such a file is never read as foreign: its
+  parse error stands, so a typo in a native ADR is not masked as a foreign file.
+- **Foreign:** any other `.md` candidate that does not parse natively and whose fields resolve
+  (below). It is loaded as a normal ADR with `"format": "foreign"` (§12).
+- **Not an ADR:** no number can be found (below), or the file is not `.md`. Reported as
+  `bad-filename` (warning) and otherwise ignored.
+- **Broken:** a number is found but a required field is not. Reported at `error` severity with the
+  code the native parse gives for that file (`no-frontmatter`, `missing-field`, `bad-status`, …,
+  as if it were named `NNNN-x.md`), its message extended by what extraction found and missed,
+  with line numbers, and the fix ("add the missing frontmatter by hand"). Skipped by every other
+  command.
+- **Numbers for allocation:** every numbered `.md` file holds its number, whether native,
+  foreign or broken (§10), so `adr new` never reuses it.
+
+#### Extraction
+
+One pure extractor (`extract.py`) reads each field from the first source that has it.
+
+**Sources**, in this order:
+
+1. Frontmatter: a leading `---` block. If it is not valid YAML or not a mapping, its lines are
+   read as metadata lines (source 2) instead; it is never fatal. In such a block a key with an
+   empty value followed by indented or list lines holds a nested value the extractor cannot read:
+   the file is broken (fix the YAML by hand). Other keys of the block are kept as they are.
+2. Metadata lines in the header: the body from its start up to the first heading that is neither
+   the first `# ` heading nor a `Status` heading. A line is read as `Key: value` when written as a
+   list item (`-`, `*`), a plain line, a blockquote (`> `) or a table row (`| Key | value |`),
+   with Markdown emphasis around the key ignored (`**Status:**`, `**Status**:`). Several pairs on
+   one line separated by `·` or `|` are each read (`**Status:** Accepted · **Date:** 2026-09-08`).
+3. A `Status` heading at any level (`## Status`, `### Status`): its first non-blank line.
+
+Keys are matched case-insensitively.
+
+**Fields:**
+
+| Field | Native key | Rule |
+|---|---|---|
+| number | (filename) | Filename `^(?:adr[-_]?)?(\d+)[-_.]`, case-insensitive, unless the digits are 8 long and form a valid `YYYYMMDD` date. Else an `id` or `adr` key (frontmatter or metadata line) whose whole value is a number (`ADR-0009`, `5`), else `ADR-N` at the start of the `# ` heading. Else, or when the number is 0 (`0000-template.md`), not an ADR. |
+| slug | (filename) | Filename stem without the number prefix (`adr-003-`, `0002-`), slugified (§4); if empty, the slugified title. |
+| title | H1 | First `# ` heading without a leading number prefix: `42. `, `0004: `, `ADR-003: `, `ADR-0010 — `, `ADR 7 - `, `ADR: ` (separators `.`, `:`, `—`, `–`, `-`). |
+| status | `status` | First word of the value, case-folded, through the synonym table. Anything else is unresolved. |
+| date | `date` | `date` key, else the first ISO date in the status value (`Accepted · 2026-09-14`), else the git add date (below), source `git`. |
+| decision-makers | `decision-makers` | Keys `decision-makers`, `deciders`, `decision makers`; a comma-separated string becomes a list. |
+| relations | `supersedes`, `superseded-by`, `amends`, `depends-on`, `relates-to` | See below. |
+| tags | `tags` | Frontmatter `tags` or a `Tags:` line (comma-separated). |
+
+Every other frontmatter key (`id`, `title`, `adr`, `tickets`, `author`, …) is kept as it is
+(unknown keys are preserved). Other metadata lines are left in the body.
+
+**Status synonyms** (a constant, not configuration):
+
+| Native | Accepted words |
+|---|---|
+| proposed | proposed, draft, open |
+| accepted | accepted, approved, adopted |
+| rejected | rejected, declined |
+| deprecated | deprecated, retired, obsolete |
+| superseded | superseded, superceded, replaced |
+
+**Git add dates.** Only when some candidate file has no date, one
+`git log --diff-filter=A --name-only` call over the ADR directory (with `--at REV`, starting at
+REV) gives the date each file was added; the oldest add wins. Outside git, or for an uncommitted
+file, the date stays unresolved and the file is broken (`missing-field`).
+
+**Relations** are read only from metadata, never from body prose: a status value, frontmatter
+relation keys (integers, lists of integers, or strings parsed with the reference rules), and
+metadata-shaped lines of the header (list items, blockquotes, table rows, `Key: value` lines),
+the raw lines of a frontmatter block that is not valid YAML, and every line of a `Status`
+section (adr-tools appends `Supercedes …` there). A relation is a keyword followed by a run of
+references separated by commas, colons, `and`, `&`, table pipes, whitespace or a parenthesised
+aside such as `(team model)` (Markdown emphasis ignored); the run ends at the first other token.
+
+| Keyword (case-insensitive) | Stored as |
+|---|---|
+| `supersedes`, `supercedes`, `replaces` | `supersedes` on this ADR |
+| `superseded by`, `superceded by`, `replaced by` | `superseded-by` on this ADR |
+| `amends` | `amends` on this ADR |
+| `amended by` | `amends: [this]` on the referenced ADR |
+| `depends on` | `depends-on` on this ADR |
+| `related`, `related to`, `relates to`, `see also` | `relates-to` on this ADR |
+
+A status value can carry a relation (`Superseded by ADR-0018`, `accepted; amended by 0008`) and
+is read for both. A reference is a Markdown link whose target is a file in the ADR directory
+(that file's number), `ADR-N` / `ADR N` / `ADR_N`, or a zero-padded number of at least four
+digits (`0008`). Anything else (links outside the directory, bare short numbers) is ignored.
+
+**Completion.** After every file is read, relation sides that a foreign ADR states only once are
+added in memory: a `supersedes` gets its `superseded-by` on the target and vice versa; an
+`amended by` adds `amends` to the referenced ADR; a `relates-to` pair declared on both sides by
+foreign ADRs is kept once, on the lower-numbered ADR. Completion runs whenever either side of a
+`supersedes`/`superseded-by` edge is foreign; between two native ADRs a missing side stays an
+`asymmetric-relation` finding. Completion changes only the relations a command sees, never the
+file or its frontmatter; a later rewrite of the same relation on a native ADR (`link`, `unlink`,
+`supersede`) writes the completed list.
+
+**Conflicts.** When two sources give different values, the first source in the order above wins
+and `check` reports `conflict` (warning) naming both. For `status` that is any two sources
+(frontmatter, a `Status:` line, a `Status` section); for `date`, `decision-makers` and `tags`,
+frontmatter against the first metadata line. Relations are merged, not conflicted.
+
+#### Read-only view
+
+- Every read command (`list`, `show`, `index`, `graph`, `for`, `prime`, `trace`, `log`, `drift`,
+  `check`, `--at`) treats foreign ADRs like native ones, including every `check` rule
+  (duplicates, dangling relations, cycles, status mismatch, gaps) over both kinds together. A
+  foreign ADR has a `scope` only if its own frontmatter sets one. `adr show --raw` prints the
+  file verbatim.
+- `adr new` allocates past the highest number of any numbered `.md` file and writes a native
+  file; `--amends`, `--depends-on` and `--relates-to` may target a foreign ADR (only the new file
+  is written).
+- A command that would write a foreign file fails with `not-imported` (exit 3), naming
+  `adr import`, and writes nothing: `accept`, `reject`, `deprecate`, `review`, `renumber`,
+  `supersede` and `new --supersedes` with a foreign ADR on either side, `link` and `unlink` whose
+  stored side is foreign, and `init --force` when `0001-*.md` is a foreign ADR (a `0001` that is
+  broken or unreadable is still overwritten). `renumber` also refuses when a foreign ADR refers
+  to the old number or file name, as it could not rewrite that reference. The checks run before
+  the first write.
+- `check --fix` never writes a foreign file; findings on foreign files stay.
 
 ## 5. Locating the ADR directory
 
@@ -359,7 +493,8 @@ paths as one JSON document.
 
 ## 10. Number allocation and collisions
 
-- Next number = 1 + the maximum of (a) numbers in the working tree and (b)
+- Next number = 1 + the maximum of (a) numbers of every numbered `.md` file in the working
+  tree (`0042-x.md`, `adr-003-x.md`, …; §4) and (b)
   numbers in the ADR directory on every local branch and remote-tracking ref
   except the current branch (`git for-each-ref refs/heads refs/remotes` +
   `git ls-tree --name-only`, one `ls-tree` per distinct commit so refs
@@ -379,7 +514,7 @@ Each finding has a stable `code`, a `severity` (`error`, `warning` or
 
 | Code | Severity | Condition |
 |---|---|---|
-| `bad-filename` | warning | File in the ADR dir does not match the naming rule |
+| `bad-filename` | warning | File in the ADR dir that is not an ADR: it is not `.md`, or no number can be found for it (§4) |
 | `no-frontmatter` | error | Missing or unparsable YAML frontmatter, and the file cannot be read as a foreign ADR either (§4); the message names what extraction could not resolve, with line numbers, and asks for the missing frontmatter by hand |
 | `missing-field` | error | `status` or `date` missing |
 | `bad-field` | error | A known key has the wrong type (for example a relation that is not a list of numbers) |
@@ -403,10 +538,14 @@ Each finding has a stable `code`, a `severity` (`error`, `warning` or
 | `review-overdue` | warning | An ADR in force has a `review-by` before today; the message names the date and `adr review N` |
 | `stale-decision` | warning | Only when `drift-commits` (§5) is above 0 and there is a git repository: an ADR in force has churn (§8) of at least `drift-commits` commits; the message names the count, the baseline and `adr review N` |
 | `stale-skill` | warning | A `SKILL.md` in `.claude/skills/adr`, `.agents/skills/adr`, `.cursor/skills/adr` or `.github/skills/adr` at the git root (or current directory) has no `metadata.version` or one whose release (its leading numeric segments, so `0.3.1.dev16+gabc` counts as `0.3.1`) differs from the running `adr`'s; a `metadata.version` of `"{version}"` (left unfilled by `npx skills add` and the Claude Code plugin, whose own update commands refresh the skill) gives no finding; path is that `SKILL.md`, the message names both versions and `adr skill --install DIR`. No installed skill, no finding |
-| `foreign-format` | warning | An ADR in a foreign format (§4, "Foreign ADRs"): read-only until `adr import` converts it; the message names the ADR |
-| `conflict` | warning | A foreign ADR states a field twice with different values (frontmatter and a metadata line); frontmatter wins; the message names both sources |
+| `foreign-format` | warning | An ADR in a foreign format (§4, "Foreign ADRs"): read-only until `adr import` converts it; the message names the ADR and `adr import` (the whole set, no number) |
+| `conflict` | warning | A foreign ADR gives `status`, `date`, `decision-makers` or `tags` twice with different values (§4); the first source wins; the message names both |
 
-`adr check --fix` repairs `asymmetric-relation` (writes the missing inverse), `status-mismatch` (sets `superseded` when `superseded-by` is set, keeping `date`), `unknown-relation-key` (renames the key in place unless the hyphenated key exists) and `no-template` (recreates it), then re-checks; the exit code comes from what remains (ADR 0010). Text output prints `fixed <code> <path>: <what>` per repair; `--json` adds a `fixed` list; `--format github|gitlab` print only the report. Not combinable with `--at`.
+A file that carries a number but cannot be read as an ADR (§4, "Broken") is reported at `error`
+severity with the code the native parse gives for it (`no-frontmatter`, `missing-field`,
+`bad-status`, …). Every other rule runs over native and foreign ADRs together.
+
+`adr check --fix` repairs `asymmetric-relation` (writes the missing inverse), `status-mismatch` (sets `superseded` when `superseded-by` is set, keeping `date`), `unknown-relation-key` (renames the key in place unless the hyphenated key exists) and `no-template` (recreates it), then re-checks; the exit code comes from what remains (ADR 0010). Text output prints `fixed <code> <path>: <what>` per repair; `--json` adds a `fixed` list; `--format github|gitlab` print only the report. Not combinable with `--at`. It never writes a foreign ADR (§4); findings on foreign files stay.
 
 ## 12. Agent interface
 
@@ -416,13 +555,15 @@ Each finding has a stable `code`, a `severity` (`error`, `warning` or
   printed to stdout. Diagnostics go to stderr.
 - ADR object: `{"number": 7, "id": "0007", "slug": "…", "title": "…",
   "status": "…", "date": "YYYY-MM-DD", "path": "docs/adr/0007-….md",
+  "format": "native" | "foreign",
   "tags": [], "scope": [], "review-by": "YYYY-MM-DD" | null, "reviewed": "YYYY-MM-DD" | null,
   "revisit-if": "…" | null, "relations": {"supersedes": [3], …}, "meta": {…other keys}}`.
   `show` adds `"body"`, and `"successor"` (number at the end of the
   `superseded-by` chain) when the ADR is superseded. `new` adds `"skipped"`
   (`{"0003": "origin/main"}`: numbers taken on other refs, §10; `{}` if none).
 - Lists are JSON arrays. `check` returns `{"ok": bool, "findings": […]}`.
-- `prime` returns `{"dir", "counts" (ADRs per status present), "in_force" (ADR
+- `prime` returns `{"dir", "counts" (ADRs per status present), "foreign" (number
+  of foreign ADRs), "in_force" (ADR
   objects shown), "omitted" (in-force ADRs left out by `--budget`),
   "needs_review" (findings), "proposed" (ADR objects), "rules" (the rules text
   of the briefing's last section)}`.
@@ -460,13 +601,14 @@ it, and combining it with `--json` is a usage error.
 | 0 | Success |
 | 1 | `check` found problems |
 | 2 | Usage error (argparse) |
-| 3 | Domain error, reported as an error envelope (`not-found`, `ambiguous`, `invalid-transition`, `cycle`, `self-relation`, `no-adr-dir`, `exists`, `no-git`, `bad-revision`, `bad-scope`, `bad-config`, `bad-template`, `bad-filename`, `bad-relation`, `io`, or a §11 parse code such as `no-title` when `new --edit` re-reads the edited file) |
+| 3 | Domain error, reported as an error envelope (`not-found`, `ambiguous`, `invalid-transition`, `cycle`, `self-relation`, `no-adr-dir`, `exists`, `no-git`, `bad-revision`, `bad-scope`, `bad-config`, `bad-template`, `bad-filename`, `bad-relation`, `not-imported`, `io`, or a §11 parse code such as `no-title` when `new --edit` re-reads the edited file) |
 
 ### `adr prime`
 
 Prints a compact briefing in Markdown (JSON with `--json`):
 
-1. Where the ADRs live and how many exist per status.
+1. Where the ADRs live, how many exist per status, and how many are foreign
+   (read-only).
 2. A one-line-per-ADR list of the ADRs in force (§8; number, title, tags),
    with their `depends-on`/`amends` edges inline.
 3. Needs review: one line per ADR in force that is `review-overdue` or
@@ -476,8 +618,9 @@ Prints a compact briefing in Markdown (JSON with `--json`):
 5. A command cheat sheet and the rules: when to write an ADR, never edit an
    accepted ADR's decision (supersede or amend instead), run `adr review N`
    after revisiting a decision, cite the ADRs a commit follows with an
-   `ADR: N` trailer (or `ADR-Exempt: reason`), run `adr check` before
-   finishing.
+   `ADR: N` trailer (or `ADR-Exempt: reason`), never convert foreign ADRs
+   by hand (`adr import` converts them; ask the human first), run `adr check`
+   before finishing.
 
 With `--budget N`, sections 1, 3, 4 and 5 are always printed in full; section 2
 is limited to about N words and filled with ADRs in force in descending
@@ -501,7 +644,8 @@ session start") or a session-start hook.
 `data/skills/adr/SKILL.md` follows the Agent Skills format (name, description,
 instructions). It tells agents when a decision deserves an ADR, how to write
 one with `adr new --body-file -`, how to supersede or amend, and how to record
-a review with `adr review`, and how to cite ADRs in commit trailers.
+a review with `adr review`, how to cite ADRs in commit trailers, and that
+foreign ADRs are read-only and converted with `adr import`, not by hand.
 `adr skill` prints it.
 
 ## 13. Git integration (read-only)
@@ -665,3 +809,20 @@ Each criterion is an automated test.
     re-checks clean; a second run fixes nothing; status `superseded` without
     `superseded-by` and a snake_case key next to its hyphenated twin are left
     byte-identical.
+35. A MADR 2 fixture (bullets, `# N. Title`): `adr list --json` shows every ADR with
+    lowercase status, date, prefix-free title and `format: foreign`; `adr check`
+    reports one `foreign-format` per file and exits 0, 1 with `--strict`.
+36. Table-driven: adr-tools, MADR 2, MADR 3, MADR 4, log4brains-template metadata,
+    `### Status` with `Accepted · DATE`, invalid-YAML frontmatter, compound status,
+    blockquote header and `adr-003-*.md` fixtures extract to their expected fields and
+    relations.
+37. A file with status `⚠️ Partially implemented` is reported as `no-frontmatter` whose
+    message names the status line, and is absent from `adr list`.
+38. `adr accept N` on a foreign ADR exits 3 with `not-imported` and leaves it
+    byte-identical; `adr new X --amends N` succeeds; `adr new X --supersedes N` exits 3
+    with `not-imported`.
+39. `adr prime` names the foreign count and the import rule; `--json` has `"foreign"`.
+40. A hand-written `status: accepted` frontmatter key wins over `- Status: Draft` and is
+    reported as `conflict`.
+41. `adr list --at HEAD~1` reads a foreign set as of that revision, including git add
+    dates.

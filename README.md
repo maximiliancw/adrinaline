@@ -19,6 +19,7 @@ An Architecture Decision Record (ADR) is a short file that records one significa
 
 - One command bootstraps the practice: `adr init`.
 - Plain Markdown with YAML frontmatter; hand edits stay first-class.
+- ADRs already written in another format (adr-tools, MADR 2–4, custom headers) are read in place and stay read-only; `adr check` marks them `foreign-format`.
 - Sequential numbering, with collisions between branches detected early.
 - `adr check` validates the set in CI or pre-commit, with GitHub annotations or a GitLab Code Quality report; `adr check --fix` repairs the mechanical findings.
 - Read-only git integration: it never stages, commits or fetches.

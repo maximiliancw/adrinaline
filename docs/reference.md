@@ -12,6 +12,8 @@
 
 ::: adrinaline.frontmatter
 
+::: adrinaline.extract
+
 ::: adrinaline.git
 
 ::: adrinaline.output

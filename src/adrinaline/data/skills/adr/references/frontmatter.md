@@ -2,6 +2,8 @@
 
 File: `NNNN-slug.md` in the ADR directory. YAML frontmatter, then a body whose first `# ` heading is the title (required). Number and slug live only in the filename.
 
+Files in another format (adr-tools, MADR 2–4, a custom header) are read in place as foreign ADRs: read-only, `"format": "foreign"` in JSON, `foreign-format` from `adr check`. `adr import` converts them; never convert them by hand.
+
 ```yaml
 ---
 status: proposed            # required
@@ -58,7 +60,7 @@ stdout is exactly one JSON document.
 
 - `adr list`: array of ADR objects.
 - `adr show REF`: one ADR object plus `"body"`.
-- ADR object: `{"number": 7, "id": "0007", "slug": "...", "title": "...", "status": "...", "date": "YYYY-MM-DD", "path": "docs/adr/0007-....md", "tags": [], "scope": [], "review-by": null, "reviewed": null, "revisit-if": null, "relations": {"supersedes": [3]}, "meta": {}}`. `relations` includes derived inverses; `meta` holds other keys.
+- ADR object: `{"number": 7, "id": "0007", "slug": "...", "title": "...", "status": "...", "date": "YYYY-MM-DD", "path": "docs/adr/0007-....md", "format": "native", "tags": [], "scope": [], "review-by": null, "reviewed": null, "revisit-if": null, "relations": {"supersedes": [3]}, "meta": {}}`. `relations` includes derived inverses; `meta` holds other keys.
 - `adr check`: `{"ok": bool, "findings": [{"code": "...", "severity": "error|warning|note", "path": "...", "message": "..."}]}`; with `--fix` it adds `"fixed": [{"code": "...", "path": "...", "message": "..."}]`.
 - Errors: `{"error": {"code": "not-found", "message": "...", "details": {}}}`.
 
@@ -69,7 +71,7 @@ stdout is exactly one JSON document.
 | 0 | Success |
 | 1 | `check` found problems (any error; any warning with `--strict`; notes never) |
 | 2 | Usage error |
-| 3 | Domain error: `not-found`, `ambiguous`, `invalid-transition`, `cycle`, `self-relation`, `no-adr-dir`, `exists`, `no-git`, `bad-revision`, `bad-scope`, `bad-config`, `bad-template`, `bad-filename`, `bad-relation`, `bad-date`, `io` |
+| 3 | Domain error: `not-found`, `ambiguous`, `invalid-transition`, `cycle`, `self-relation`, `no-adr-dir`, `exists`, `no-git`, `bad-revision`, `bad-scope`, `bad-config`, `bad-template`, `bad-filename`, `bad-relation`, `bad-date`, `not-imported` (a command would write a foreign ADR), `io` |
 
 ## Check codes
 
@@ -99,5 +101,7 @@ stdout is exactly one JSON document.
 | `review-overdue` | warning |
 | `stale-decision` | warning (only with `drift-commits` set) |
 | `stale-skill` | warning (installed skill from another `adr` release) |
+| `foreign-format` | warning (an ADR in another format; read-only) |
+| `conflict` | warning (a foreign ADR gives a field twice with different values) |
 
-`adr check --fix` repairs `asymmetric-relation`, `status-mismatch`, `unknown-relation-key` and `no-template`; fix the rest by hand.
+`adr check --fix` repairs `asymmetric-relation`, `status-mismatch`, `unknown-relation-key` and `no-template` (never in a foreign ADR); fix the rest by hand.
