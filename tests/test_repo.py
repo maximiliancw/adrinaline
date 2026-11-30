@@ -9,6 +9,21 @@ from adrinaline import repo
 from adrinaline.model import AdrError, Status
 
 
+def test_parse_all_reads_foreign_files_and_skips_helpers():
+    foreign = "# 2. B\n\n* Status: accepted\n* Date: 2020-01-02\n"
+    s = repo.parse_all(
+        [
+            (Path("d/0002-b.md"), foreign),
+            (Path("d/index.md"), foreign),
+            (Path("d/Template.md"), foreign),
+        ]
+    )
+    [adr] = s.adrs
+    assert (adr.number, adr.title, adr.native, adr.text) == (2, "B", False, foreign)
+    assert adr.body == foreign
+    assert [(f.code, f.severity) for f in s.problems] == [("foreign-format", "warning")]
+
+
 def test_slugify():
     assert repo.slugify("Use PostgreSQL 16!") == "use-postgresql-16"
     assert repo.slugify("Über-Caching für APIs") == "uber-caching-fur-apis"

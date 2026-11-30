@@ -13,7 +13,6 @@ from ruamel.yaml.comments import CommentedMap
 from adrinaline.frontmatter import (
     FrontmatterDateError,
     FrontmatterError,
-    FrontmatterMissing,
     split,
 )
 
@@ -134,6 +133,8 @@ class Adr:
     `meta` is the round-trip frontmatter that gets written back; `relations` always has the five
     `STORED_RELATIONS` keys. `text` is the whole file as read and `body` what follows the
     frontmatter; `number` and `slug` come from the filename, `title` from the first `# ` heading.
+    `native` is False for a foreign file read by `extract` (SPEC §4); `meta` then holds the
+    frontmatter an import would write, while `text` and `body` are the file as it is.
     """
 
     number: int
@@ -151,6 +152,7 @@ class Adr:
     review_by: dt.date | None = None
     reviewed: dt.date | None = None
     revisit_if: str | None = None
+    native: bool = True
 
     @property
     def id(self) -> str:
@@ -160,29 +162,6 @@ class Adr:
     def baseline(self) -> dt.date:
         """Start of the drift window: the later of date and reviewed (SPEC §8)."""
         return max(self.date, self.reviewed) if self.reviewed else self.date
-
-
-_NYGARD_STATUS = re.compile(
-    r"^#{1,6}[ \t]*Status[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*(\w+)", re.M | re.I
-)
-_ADR_TOOLS_DATE = re.compile(r"^Date:[ \t]*(\d{4}-\d{2}-\d{2})[ \t]*\r?$", re.M)
-# superseded is left out: `adr check` needs a `superseded-by` relation with it (status-mismatch)
-_HINTABLE_STATUSES = {s.value for s in Status} - {Status.SUPERSEDED}
-
-
-def _import_hint(text: str) -> str:
-    """What an adr-tools or Nygard file needs to become an ADR, read from its own header."""
-    status = _NYGARD_STATUS.search(text)
-    word = status[1].lower() if status else ""
-    date = _ADR_TOOLS_DATE.search(text)
-    try:
-        day = dt.date.fromisoformat(date[1]).isoformat() if date else "<YYYY-MM-DD>"
-    except ValueError:
-        day = "<YYYY-MM-DD>"
-    return (
-        f"add frontmatter with status: {word if word in _HINTABLE_STATUSES else '<status>'}"
-        f" and date: {day}"
-    )
 
 
 def parse_adr(path: Path, text: str) -> Adr:
@@ -201,14 +180,7 @@ def parse_adr(path: Path, text: str) -> Adr:
     except FrontmatterDateError as exc:
         raise AdrError("bad-date", f"{path.name}: {exc}", path=str(path)) from exc
     except FrontmatterError as exc:
-        # a BOM or blank line before a real `---` block is not an import: no hint
-        has_block = text.lstrip("\ufeff \t\r\n").startswith("---")
-        hint = (
-            f"; {_import_hint(text)}"
-            if isinstance(exc, FrontmatterMissing) and not has_block
-            else ""
-        )
-        raise AdrError("no-frontmatter", f"{path.name}: {exc}{hint}", path=str(path)) from exc
+        raise AdrError("no-frontmatter", f"{path.name}: {exc}", path=str(path)) from exc
     try:
         front = Frontmatter.model_validate(dict(meta))
     except ValidationError as exc:

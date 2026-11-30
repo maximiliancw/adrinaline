@@ -2,6 +2,7 @@
 
 import datetime as dt
 import difflib
+import functools
 import os
 import re
 import shutil
@@ -9,16 +10,15 @@ import tempfile
 import time
 import tomllib
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
-from adrinaline import git
+from adrinaline import extract, git
 from adrinaline.frontmatter import FrontmatterError, flow, render, split
 from adrinaline.graph import ACYCLIC, AdrGraph, Edge
 from adrinaline.model import (
-    FILENAME_RE,
     LINKABLE,
     STORED_RELATIONS,
     TRANSITIONS,
@@ -44,8 +44,9 @@ class Location:
 
 @dataclass
 class AdrSet:
-    """Parsed ADRs sorted by (number, slug), the findings for files that did not parse, and every
-    number seen in a valid filename (including files that failed to parse)."""
+    """Parsed ADRs sorted by (number, slug), the findings for files that did not parse natively
+    (errors, `bad-filename`, and the `foreign-format`/`conflict` warnings of foreign ADRs), and
+    every number seen in a file name or extracted (including files that failed to parse)."""
 
     adrs: list[Adr]
     problems: list[Finding]
@@ -125,35 +126,119 @@ def no_dir(loc: Location) -> AdrError:
     )
 
 
-def parse_all(items: Iterable[tuple[Path, str]]) -> AdrSet:
-    """Parse `(path, text)` pairs. Dotfiles and `README.md` are skipped silently; other names that
-    are not `NNNN-slug.md` give a `bad-filename` warning; a parse error becomes an error finding.
+SKIPPED = {"readme.md", "index.md", "template.md"}
+
+
+def _foreign(path: Path, text: str, x: extract.Extraction) -> Adr:
+    """The read-only `Adr` for an extracted file: parsed from the native file an import would
+    write, so it passes the same validation, then pointed back at the file as it is."""
+    slug = _slug(x.stem) or slugify(x.title)
+    adr = parse_adr(Path(f"{x.number:04d}-{slug}.md"), render(x.meta, f"# {x.title}\n"))
+    adr.path, adr.text, adr.body, adr.native = path, text, x.body, False
+    return adr
+
+
+def _complete(adrs: list[Adr], amended: list[tuple[Adr, list[int]]]) -> None:
+    """Add the relation sides foreign ADRs state only once (SPEC §4): the inverse of their
+    `supersedes`/`superseded-by`, `amends` on the ADRs that "amended by" names, and one copy of a
+    `relates-to` both foreign sides declare (kept on the lower number). In memory only: `meta` is
+    untouched, so saving a native ADR does not write them."""
+    by_number: dict[int, Adr] = {}
+    for adr in adrs:
+        by_number.setdefault(adr.number, adr)
+
+    def add(target: Adr | None, name: str, number: int) -> None:
+        if target is not None and number not in target.relations[name]:
+            target.relations[name] = sorted([*target.relations[name], number])
+
+    foreign = [adr for adr in adrs if not adr.native]
+    for adr in foreign:
+        for n in adr.relations["supersedes"]:
+            add(by_number.get(n), "superseded-by", adr.number)
+        for n in adr.relations["superseded-by"]:
+            add(by_number.get(n), "supersedes", adr.number)
+    for adr, numbers in amended:
+        for n in numbers:
+            add(by_number.get(n), "amends", adr.number)
+    for adr in foreign:
+        for n in list(adr.relations["relates-to"]):
+            other = by_number.get(n)
+            if (
+                other
+                and not other.native
+                and n < adr.number
+                and adr.number in other.relations["relates-to"]
+            ):
+                adr.relations["relates-to"].remove(n)
+
+
+def parse_all(
+    items: Iterable[tuple[Path, str]], dates: Callable[[], Mapping[str, dt.date]] = dict
+) -> AdrSet:
+    """Parse `(path, text)` pairs (SPEC §4).
+
+    Dotfiles and `SKIPPED` names are left out. A file `parse_adr` rejects is read as a foreign ADR
+    by `extract` unless it is native-shaped or not `.md`: resolved, it joins the set with a
+    `foreign-format` warning (plus any `conflict`); without a number it is a `bad-filename`
+    warning; otherwise it is an error with the native code and what extraction missed. `dates` is
+    handed to `extract.extract`.
     """
     adrs: list[Adr] = []
     problems: list[Finding] = []
     numbers: set[int] = set()
+    amended: list[tuple[Adr, list[int]]] = []
     for path, text in items:
         name = path.name
-        if name.startswith(".") or name == "README.md":
+        if name.startswith(".") or name.lower() in SKIPPED:
             continue
-        match = FILENAME_RE.match(name)
-        if not match:
+        try:
+            adrs.append(parse_adr(path, text))
+            numbers.add(adrs[-1].number)
+            continue
+        except AdrError as exc:
+            native = exc
+        readable = name.endswith(".md") and not extract.native_shaped(name, text)
+        x = extract.extract(path, text, dates) if readable else None
+        number = x.number if x is not None else number_of(name)
+        if number is None:
             problems.append(
                 Finding("bad-filename", "warning", str(path), f"{name}: not NNNN-slug.md, ignored")
             )
             continue
-        numbers.add(int(match[1]))
+        numbers.add(number)
+        if x is None:
+            problems.append(Finding(native.code, "error", str(path), native.message))
+            continue
         try:
-            adrs.append(parse_adr(path, text))
+            if x.problems:
+                raise AdrError(native.code, "; ".join(x.problems))
+            adr = _foreign(path, text, x)
         except AdrError as exc:
-            problems.append(Finding(exc.code, "error", str(path), exc.message))
+            code = native.code if native.code != "bad-filename" else exc.code
+            message = f"{native.message}; {exc.message}; add the missing frontmatter by hand"
+            problems.append(Finding(code, "error", str(path), message))
+            continue
+        adrs.append(adr)
+        amended.append((adr, x.amended_by))
+        problems.append(
+            Finding(
+                "foreign-format",
+                "warning",
+                str(path),
+                f"{adr.id} is in a foreign format and read-only; `adr import` converts it",
+            )
+        )
+        problems += [
+            Finding("conflict", "warning", str(path), f"{adr.id} {c}") for c in x.conflicts
+        ]
+    _complete(adrs, amended)
     adrs.sort(key=lambda adr: (adr.number, adr.slug))
     return AdrSet(adrs, problems, numbers)
 
 
 def _read(path: Path) -> str:
-    if path.name.startswith(".") or not FILENAME_RE.match(path.name):
-        return ""  # ignored or warned about by parse_all; never read
+    if path.name.startswith(".") or path.suffix != ".md":
+        return ""  # skipped or warned about by parse_all; never read
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
@@ -161,16 +246,19 @@ def _read(path: Path) -> str:
 
 
 def load(loc: Location, at: str | None = None) -> AdrSet:
-    """Read and parse the ADR directory, or its state at git revision `at`.
+    """Read and parse the ADR directory, or its state at git revision `at`. Git add dates for
+    foreign files without a date are read once, and only if one needs them.
 
     Raises `no-adr-dir` when the directory is missing.
     """
+    root = loc.root
+    dates = functools.cache(lambda: git.added_dates(root, loc.dir, at) if root else {})
     if at is not None:
-        return parse_all(git.read_dir_at(loc.root, at, loc.dir))
+        return parse_all(git.read_dir_at(root, at, loc.dir), dates)
     if not loc.dir.is_dir():
         raise no_dir(loc)
     paths = sorted(p for p in loc.dir.iterdir() if p.is_file())
-    return parse_all((p, _read(p)) for p in paths)
+    return parse_all(((p, _read(p)) for p in paths), dates)
 
 
 def resolve(adrs: list[Adr], ref: str) -> Adr:

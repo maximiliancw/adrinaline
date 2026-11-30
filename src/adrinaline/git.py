@@ -244,3 +244,34 @@ def tracked_files(root: Path) -> list[str]:
 def files_at(root: Path, rev: str) -> list[str]:
     out = run(["ls-tree", "-r", "--name-only", rev], root) or ""
     return [line for line in out.splitlines() if line]
+
+
+def added_dates(root: Path, directory: Path, rev: str | None = None) -> dict[str, dt.date]:
+    """File name -> date of the commit that added it directly in `directory` (the oldest add wins),
+    from one `git log` starting at `rev` (default HEAD). `{}` when `directory` is outside `root`
+    or git fails."""
+    rel = _rel(root, directory)
+    if rel is None:
+        return {}
+    # ponytail: --no-renames dates a renamed file from its rename; --follow per file if that matters
+    out = run(
+        [
+            "log",
+            "--diff-filter=A",
+            "--no-renames",
+            "--name-only",
+            "--format=%x00%as",
+            *([rev] if rev else []),
+            "--",
+            rel,
+        ],
+        root,
+    )
+    found: dict[str, dt.date] = {}
+    day: dt.date | None = None
+    for line in (out or "").splitlines():
+        if line.startswith("\0"):
+            day = dt.date.fromisoformat(line[1:])
+        elif line and day and PurePosixPath(line).parent == PurePosixPath(rel):
+            found[PurePosixPath(line).name] = day  # newest first: the oldest add is written last
+    return found

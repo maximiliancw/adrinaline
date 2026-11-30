@@ -380,7 +380,7 @@ Each finding has a stable `code`, a `severity` (`error`, `warning` or
 | Code | Severity | Condition |
 |---|---|---|
 | `bad-filename` | warning | File in the ADR dir does not match the naming rule |
-| `no-frontmatter` | error | Missing or unparsable YAML frontmatter; for a file with none, the message names the `status` and `date` to add, read from an adr-tools or Nygard header where present |
+| `no-frontmatter` | error | Missing or unparsable YAML frontmatter, and the file cannot be read as a foreign ADR either (§4); the message names what extraction could not resolve, with line numbers, and asks for the missing frontmatter by hand |
 | `missing-field` | error | `status` or `date` missing |
 | `bad-field` | error | A known key has the wrong type (for example a relation that is not a list of numbers) |
 | `bad-status` | error | Status not in the allowed set |
@@ -403,6 +403,8 @@ Each finding has a stable `code`, a `severity` (`error`, `warning` or
 | `review-overdue` | warning | An ADR in force has a `review-by` before today; the message names the date and `adr review N` |
 | `stale-decision` | warning | Only when `drift-commits` (§5) is above 0 and there is a git repository: an ADR in force has churn (§8) of at least `drift-commits` commits; the message names the count, the baseline and `adr review N` |
 | `stale-skill` | warning | A `SKILL.md` in `.claude/skills/adr`, `.agents/skills/adr`, `.cursor/skills/adr` or `.github/skills/adr` at the git root (or current directory) has no `metadata.version` or one whose release (its leading numeric segments, so `0.3.1.dev16+gabc` counts as `0.3.1`) differs from the running `adr`'s; a `metadata.version` of `"{version}"` (left unfilled by `npx skills add` and the Claude Code plugin, whose own update commands refresh the skill) gives no finding; path is that `SKILL.md`, the message names both versions and `adr skill --install DIR`. No installed skill, no finding |
+| `foreign-format` | warning | An ADR in a foreign format (§4, "Foreign ADRs"): read-only until `adr import` converts it; the message names the ADR |
+| `conflict` | warning | A foreign ADR states a field twice with different values (frontmatter and a metadata line); frontmatter wins; the message names both sources |
 
 `adr check --fix` repairs `asymmetric-relation` (writes the missing inverse), `status-mismatch` (sets `superseded` when `superseded-by` is set, keeping `date`), `unknown-relation-key` (renames the key in place unless the hyphenated key exists) and `no-template` (recreates it), then re-checks; the exit code comes from what remains (ADR 0010). Text output prints `fixed <code> <path>: <what>` per repair; `--json` adds a `fixed` list; `--format github|gitlab` print only the report. Not combinable with `--at`.
 

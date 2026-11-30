@@ -161,6 +161,13 @@ CLI_CASES = {
     "stale-skill": lambda w: w.write(
         ".claude/skills/adr/SKILL.md", "---\nname: adr\nmetadata:\n  version: 0.0.1\n---\n"
     ),
+    "foreign-format": lambda w: w.write(
+        "docs/adr/0002-x.md", "# X\n\n* Status: accepted\n* Date: 2020-01-01\n"
+    ),
+    "conflict": lambda w: w.write(
+        "docs/adr/0002-x.md",
+        "---\nstatus: accepted\n---\n# X\n\n- Status: Draft\n- Date: 2020-01-01\n",
+    ),
 }
 
 
@@ -214,20 +221,18 @@ def test_check_json_shape(initialized):  # AC10
         assert all(isinstance(v, str) for v in finding.values())
 
 
-def test_check_names_the_frontmatter_missing_from_each_adr_tools_file(initialized):
-    dates = {
-        "docs/adr/0002-a.md": "2016-02-12",
-        "docs/adr/0003-b.md": "2017-03-04",
-        "docs/adr/0004-c.md": "2018-05-06",
+def test_adr_tools_files_are_read_with_their_dates(initialized):
+    dates = {2: "2016-02-12", 3: "2017-03-04", 4: "2018-05-06"}
+    for n, date in dates.items():
+        initialized.write(
+            f"docs/adr/{n:04d}-t{n}.md", f"# {n}. T\n\nDate: {date}\n\n## Status\n\nAccepted\n"
+        )
+    rows = initialized.adr("list", "--json").json()[1:]
+    assert {r["number"]: (r["date"], r["status"], r["format"]) for r in rows} == {
+        n: (date, "accepted", "foreign") for n, date in dates.items()
     }
-    for path, date in dates.items():
-        initialized.write(path, f"# T\n\nDate: {date}\n\n## Status\n\nAccepted\n")
     findings = initialized.adr("check", "--json").json()["findings"]
-    assert [f["code"] for f in findings] == ["no-frontmatter"] * 3
-    by_path = {f["path"]: f["message"] for f in findings}
-    assert set(by_path) == set(dates)
-    for path, date in dates.items():
-        assert f"date: {date}" in by_path[path]
+    assert [f["code"] for f in findings] == ["foreign-format"] * 3
 
 
 def test_review_overdue_only_for_adrs_in_force(initialized):  # AC25
