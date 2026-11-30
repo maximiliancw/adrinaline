@@ -7,7 +7,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from adrinaline.model import FILENAME_RE, AdrError
+from adrinaline.model import AdrError, number_of
 
 _ENV = os.environ | {"GIT_OPTIONAL_LOCKS": "0"}
 
@@ -72,8 +72,8 @@ def numbers_on_refs(root: Path, directory: Path) -> dict[int, str]:
         if sha not in listings:
             listings[sha] = run(["ls-tree", "--name-only", sha, "--", f"{rel}/"], root) or ""
         for name in listings[sha].splitlines():
-            if match := FILENAME_RE.match(PurePosixPath(name).name):
-                found.setdefault(int(match[1]), ref)
+            if (number := number_of(PurePosixPath(name).name)) is not None:
+                found.setdefault(number, ref)
     return found
 
 

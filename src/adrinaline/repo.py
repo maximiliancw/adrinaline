@@ -26,6 +26,7 @@ from adrinaline.model import (
     AdrError,
     Finding,
     Status,
+    number_of,
     parse_adr,
 )
 
@@ -319,7 +320,7 @@ def render_new(
 
 
 def numbers_in(directory: Path) -> set[int]:
-    return {int(m[1]) for p in directory.iterdir() if (m := FILENAME_RE.match(p.name))}
+    return {n for p in directory.iterdir() if (n := number_of(p.name)) is not None}
 
 
 def next_number(loc: Location) -> tuple[int, dict[int, str]]:
@@ -327,13 +328,14 @@ def next_number(loc: Location) -> tuple[int, dict[int, str]]:
 
     One more than the highest number in the directory or on any other branch or remote-tracking
     ref; `skipped` maps numbers above the local maximum that another ref already holds to that
-    ref. A misnamed `NNNN-*.md` file also holds its number.
+    ref. Any numbered `.md` file (model.number_of) holds its number, foreign and broken ones
+    included.
     """
     top = max(numbers_in(loc.dir), default=0)
     remote = git.numbers_on_refs(loc.root, loc.dir) if loc.root else {}
     skipped = {n: ref for n, ref in remote.items() if n > top}
     number = max([top, *skipped]) + 1
-    while _taken(loc.dir, number):  # a misnamed NNNN-*.md file holds its number too
+    while _taken(loc.dir, number):  # a foreign or broken file holds its number too
         number += 1
     return number, skipped
 
@@ -342,7 +344,7 @@ _STALE_RESERVATION = 3600  # seconds; a crashed/killed `new` leaves a .NNNN.tmp 
 
 
 def _taken(directory: Path, number: int) -> bool:
-    return any(directory.glob(f"{number:04d}-*.md"))
+    return number in numbers_in(directory)
 
 
 def create_file(directory: Path, number: int, slug: str, text: str) -> Path:

@@ -19,6 +19,24 @@ from adrinaline.frontmatter import (
 
 FILENAME_RE = re.compile(r"^(\d{4,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 
+_NUMBERED = re.compile(r"^(?:adr[-_]?)?(\d+)[-_.]", re.I)
+
+
+def number_of(name: str) -> int | None:
+    """The ADR number a file name carries (`0042-x.md`, `42-x.md`, `adr-003-x.md`, `ADR_3.md`),
+    or None: not a `.md` file, number 0 (a template), or an 8-digit `YYYYMMDD` date (log4brains)."""
+    match = _NUMBERED.match(name)
+    if not match or not name.endswith(".md") or int(match[1]) == 0:
+        return None
+    digits = match[1]
+    if len(digits) == 8:
+        try:
+            dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+            return None
+        except ValueError:
+            pass
+    return int(digits)
+
 
 class Status(StrEnum):
     PROPOSED = "proposed"

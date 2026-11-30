@@ -157,3 +157,24 @@ def test_no_frontmatter_hint_skips_a_bom_prefixed_block_and_an_invalid_date():
     with pytest.raises(AdrError) as exc:
         parse_adr(Path("0001-x.md"), "# T\n\nDate: 2016-13-45\n\n## Status\n\nProposed\n")
     assert "date: <YYYY-MM-DD>" in exc.value.message
+
+
+@pytest.mark.parametrize(
+    ("name", "number"),
+    [
+        ("0042-x.md", 42),
+        ("42-x.md", 42),
+        ("adr-003-x.md", 3),
+        ("ADR_3.md", 3),
+        ("0003.md", 3),
+        ("0000-template.md", None),
+        ("20210101-x.md", None),  # log4brains date name
+        ("20219999-x.md", 20219999),  # not a date
+        ("notes.md", None),
+        ("0003-x.png", None),
+    ],
+)
+def test_number_of(name, number):
+    from adrinaline.model import number_of
+
+    assert number_of(name) == number
