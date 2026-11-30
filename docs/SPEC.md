@@ -277,7 +277,8 @@ Every other frontmatter key (`id`, `title`, `adr`, `tickets`, `author`, …) is 
 **Git add dates.** Only when some candidate file has no date, one
 `git log --diff-filter=A --name-only` call over the ADR directory (with `--at REV`, starting at
 REV) gives the date each file was added; the oldest add wins. Outside git, or for an uncommitted
-file, the date stays unresolved and the file is broken (`missing-field`).
+file, the date stays unresolved and the file is broken ("Broken" above: `no-frontmatter` for a
+file without frontmatter, `missing-field` otherwise).
 
 **Relations** are read only from metadata, never from body prose: a status value, frontmatter
 relation keys (integers, lists of integers, or strings parsed with the reference rules), and
