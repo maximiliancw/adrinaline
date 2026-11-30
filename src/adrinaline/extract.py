@@ -57,10 +57,11 @@ _ADR_N = re.compile(r"ADR[-_ ]?(\d+)\b", re.I)
 _PADDED = re.compile(r"0\d{3,}\b")
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
-_PAIR = re.compile(r"([A-Za-z][A-Za-z -]*?)\s*:\s*(.*)")
+_PAIR = re.compile(r"([A-Za-z][\w -]*?)\s*:\s*(.*)")
 _MARKER = re.compile(r"^\s*(?:>\s?)*(?:[-*+]\s+)?")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _TITLE_PREFIX = re.compile(r"^(?:ADR[-_ ]?\d*|\d+)\s*[:.—–-]\s+", re.I)
+_ID = re.compile(r"(?:ADR[-_ ]?)?(\d+)", re.I)
 _H1_NUMBER = re.compile(r"^ADR[-_ ]?(\d+)", re.I)
 _STEM_NUMBER = re.compile(r"^(?:adr[-_]?)?\d+[-_.]?", re.I)
 
@@ -116,16 +117,17 @@ def _split(text: str) -> tuple[CommentedMap | None, list[tuple[int, str]], str, 
 
 
 def _sections(body: str, start: int) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
-    """The header lines (numbered from `start`) up to the first `##` heading that is not a
-    `Status` heading, and the non-blank lines of the first `Status` section anywhere."""
+    """The header lines (numbered from `start`) up to the first heading after the title that is
+    not a `Status` heading, and the non-blank lines of the first `Status` section anywhere."""
     header: list[tuple[int, str]] = []
     status: list[tuple[int, str]] = []
-    in_header, in_status, seen_status = True, False, False
+    in_header, in_status, seen_status, seen_title = True, False, False, False
     for n, line in enumerate(body.splitlines(), start):
         if heading := _HEADING.match(line):
             is_status = heading[2].rstrip(":").strip().lower() == "status"
-            if len(heading[1]) > 1 and not is_status:
+            if (seen_title or len(heading[1]) > 1) and not is_status:
                 in_header = False
+            seen_title = seen_title or len(heading[1]) == 1
             in_status = is_status and not seen_status
             seen_status = seen_status or is_status
             continue
@@ -155,6 +157,11 @@ def _pairs(line: str) -> list[tuple[str, str]]:
         for part in re.split(r"\s+[·|]\s+", text)
         if (m := _PAIR.fullmatch(part.strip()))
     ]
+
+
+def _metadata(line: str) -> bool:
+    """A header line shaped like metadata: a list item, blockquote or table row, or `Key: value`."""
+    return bool(re.match(r"\s*(?:>|[-*+]\s|\|)", line) or _pairs(line))
 
 
 def _refs(text: str, pos: int) -> list[int]:
@@ -221,8 +228,8 @@ def _number(
     ids = [str(front.get(k, "")) for k in ("id", "adr")] if front is not None else []
     ids += [value for _, key, value in pairs if key in ("id", "adr")]
     for value in ids:
-        if match := re.search(r"\d+", value):
-            return int(match[0]) or None
+        if match := _ID.fullmatch(value.strip()):
+            return int(match[1]) or None
     match = _H1_NUMBER.match(h1)
     return int(match[1]) or None if match else None
 
@@ -236,10 +243,20 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     lines = raw + header
     pairs = [(n, key, value) for n, line in lines for key, value in _pairs(line)]
     meta = front if front is not None else CommentedMap()
+    problems: list[str] = []
     if front is None:  # keep the other keys of a frontmatter block that is not valid YAML
-        for _, line in raw:
+        for i, (_, line) in enumerate(raw):
             for key, value in _pairs(line):
-                if key not in _HANDLED:
+                nested = not value and any(
+                    following[1][:1].isspace() or following[1].startswith("- ")
+                    for following in raw[i + 1 : i + 2]
+                )
+                if nested:
+                    problems.append(
+                        f"frontmatter is not valid YAML and `{key}` holds a nested value; "
+                        "fix the YAML by hand"
+                    )
+                elif key not in _HANDLED:
                     meta[key] = value.strip("\"'")
     x = Extraction(
         number=_number(path.name, front, pairs, h1),
@@ -248,6 +265,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
         meta=meta,
         body=body,
     )
+    x.problems += problems
     if not x.title:
         x.problems.append("no `# ` title heading")
     relations: dict[str, set[int]] = {name: set() for name in STORED_RELATIONS}
@@ -297,12 +315,28 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     else:
         x.sources["date"] = date[1]
 
-    makers = next(
+    front_makers = next(
         (front[k] for k in MAKERS if front is not None and front.get(k) is not None), None
-    ) or next((value for _, key, value in pairs if key in MAKERS), None)
-    tags = (front.get("tags") if front is not None else None) or next(
-        (value for _, key, value in pairs if key == "tags"), None
     )
+    line_makers = next(((n, v) for n, key, v in pairs if key in MAKERS), None)
+    front_tags = front.get("tags") if front is not None else None
+    line_tags = next(((n, v) for n, key, v in pairs if key == "tags"), None)
+    makers = front_makers or (line_makers[1] if line_makers else None)
+    tags = front_tags or (line_tags[1] if line_tags else None)
+
+    if front is not None:  # frontmatter wins; a metadata line with another value is a conflict
+        line_date = next(((n, v) for n, key, v in pairs if key == "date"), None)
+        checks = (
+            ("date", front.get("date"), line_date, _iso),
+            ("decision-makers", front_makers, line_makers, _names),
+            ("tags", front_tags, line_tags, _names),
+        )
+        for field_name, mine, line, norm in checks:
+            if mine and line and norm(mine) != norm(line[1]) and norm(line[1]):
+                shown = ", ".join(mine) if isinstance(mine, list) else str(mine)
+                x.conflicts.append(
+                    f"{field_name}: {shown} (frontmatter) but {line[1]} (line {line[0]})"
+                )
 
     if front is not None:
         for key in (*STORED_RELATIONS, "related"):
@@ -316,7 +350,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
                     relations[name].update(_refs(item, 0))
     for value, _ in candidates:
         _scan(value, relations, amended_by)
-    for _, line in [*lines, *status_lines]:
+    for _, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
         if not line.lstrip().startswith("#"):
             _scan(_plain(line), relations, amended_by)
 

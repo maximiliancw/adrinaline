@@ -258,3 +258,43 @@ def test_stem_drops_the_number_prefix():
 )
 def test_native_shaped(name, text, shaped):
     assert native_shaped(name, text) is shaped
+
+
+def test_frontmatter_and_line_disagreeing_on_date_makers_or_tags_are_conflicts():
+    text = (
+        "---\ndate: 2020-01-01\ndeciders: Ada\ntags: [a, b]\nstatus: accepted\n---\n# Use C\n\n"
+        "- Date: 2021-02-02\n- Deciders: Bob\n- Tags: a, c\n"
+    )
+    x = run("0009-c.md", text)
+    assert x.conflicts == [
+        "date: 2020-01-01 (frontmatter) but 2021-02-02 (line 9)",
+        "decision-makers: Ada (frontmatter) but Bob (line 10)",
+        "tags: a, b (frontmatter) but a, c (line 11)",
+    ]
+    assert x.meta["date"] == D(2020, 1, 1) and list(x.meta["decision-makers"]) == ["Ada"]
+
+
+def test_relations_come_from_metadata_not_prose():
+    prose = (
+        "# T\n\n- Status: accepted\n- Date: 2020-01-01\n"
+        "This decision replaces ADR-3 and 0004 in part.\n"
+    )
+    assert "supersedes" not in run("0012-p.md", prose).meta
+    later = "# T\n\n- Status: accepted\n- Date: 2020-01-01\n\n# Context\n\n- Supersedes: ADR-9\n"
+    assert "supersedes" not in run("0013-p.md", later).meta
+
+
+def test_invalid_yaml_frontmatter_keeps_word_keys_and_flags_nested_values():
+    text = (
+        "---\nstatus: accepted: yes\nowner_team: core\njira-id2: X-1\nauthors:\n  - Ada\n"
+        "date: 2020-01-01\n---\n# T\n"
+    )
+    x = run("0014-p.md", text)
+    assert x.meta["owner_team"] == "core" and x.meta["jira-id2"] == "X-1"
+    assert "authors" not in x.meta
+    assert any("`authors`" in p and "nested" in p for p in x.problems)
+
+
+def test_number_from_id_must_be_the_whole_value():
+    assert run("use-x.md", "---\nid: 8f14e45f-ceea\n---\n# Use X\n").number is None
+    assert run("use-x.md", "---\nadr: 5\n---\n# Use X\n").number == 5
