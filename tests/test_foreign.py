@@ -118,3 +118,59 @@ def test_foreign_named_file_missing_a_date_is_missing_field(initialized):
     [finding] = initialized.adr("check", "--json").json()["findings"]
     assert (finding["code"], finding["severity"]) == ("missing-field", "error")
     assert "NNNN-slug.md" not in finding["message"]
+
+
+def error_code(result):
+    return result.code, result.json()["error"]["code"]
+
+
+def test_writes_to_foreign_adrs_are_refused(initialized):  # design criterion 38
+    path = madr2(initialized, 2, "queue", status="proposed")
+    before = path.read_bytes()
+    one = initialized.adr_dir / "0001-record-architecture-decisions.md"
+    one_before = one.read_bytes()
+    for args in (
+        ["accept", "2"],
+        ["review", "2"],
+        ["renumber", "2", "--to", "9"],
+        ["link", "2", "depends-on", "1"],
+        ["supersede", "2", "--by", "1"],
+    ):
+        assert error_code(initialized.adr(*args, "--json")) == (3, "not-imported"), args
+    assert path.read_bytes() == before
+    assert one.read_bytes() == one_before
+    assert error_code(initialized.adr("new", "X", "--supersedes", "2", "--json")) == (
+        3,
+        "not-imported",
+    )
+    assert not list(initialized.adr_dir.glob("0003-*.md"))
+    made = initialized.adr("new", "X", "--amends", "2", "--json")
+    assert made.code == 0 and made.json()["relations"] == {"amends": [2]}
+    assert initialized.adr("link", "1", "depends-on", "2").code == 0
+    assert path.read_bytes() == before
+
+
+def test_unlink_refuses_when_the_foreign_side_holds_the_edge(initialized):
+    path = madr2(initialized, 2, "queue", extra="* Related: ADR-0001\n")
+    before = path.read_bytes()
+    result = initialized.adr("unlink", "1", "relates-to", "2", "--json")
+    assert error_code(result) == (3, "not-imported")
+    assert path.read_bytes() == before
+
+
+def test_renumber_refuses_when_a_foreign_adr_refers_to_the_old_number(initialized):
+    initialized.write_adr(2, "x")
+    madr2(initialized, 3, "y", extra="* Related: ADR-0002\n")
+    result = initialized.adr("renumber", "2", "--to", "5", "--json")
+    assert error_code(result) == (3, "not-imported")
+    assert (initialized.adr_dir / "0002-x.md").is_file()
+
+
+def test_check_fix_leaves_foreign_files_alone(initialized):
+    initialized.write_adr(3, "x", supersedes=[2])
+    path = madr2(initialized, 2, "queue")
+    before = path.read_bytes()
+    result = initialized.adr("check", "--fix", "--json")
+    assert path.read_bytes() == before
+    found = {(f["code"], f["path"]) for f in result.json()["findings"]}
+    assert ("status-mismatch", "docs/adr/0002-queue.md") in found

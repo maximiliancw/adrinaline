@@ -318,7 +318,21 @@ def atomic_write(path: Path, text: str) -> None:
         raise
 
 
+def writable(*adrs: Adr) -> None:
+    """Raise `not-imported` for the first foreign ADR: only `adr import` writes foreign files."""
+    for adr in adrs:
+        if not adr.native:
+            raise AdrError(
+                "not-imported",
+                f"{adr.id} ({adr.path.name}) is in a foreign format and read-only; "
+                "`adr import` converts it",
+                path=str(adr.path),
+                number=adr.number,
+            )
+
+
 def save(adr: Adr) -> None:
+    writable(adr)
     adr.text = render(adr.meta, adr.body)
     atomic_write(adr.path, adr.text)
 
@@ -484,8 +498,10 @@ def supersede(graph: AdrGraph, old: Adr, new: Adr, *, force: bool, today: dt.dat
     """Make `new` supersede `old`: update both relation lists, set `old` to superseded (its
     `date` is reset) and write both files.
 
-    Raises `self-relation`, `invalid-transition` (`old` is not accepted, unless `force`) or `cycle`.
+    Raises `self-relation`, `invalid-transition` (`old` is not accepted, unless `force`), `cycle`
+    or `not-imported` (either ADR is in a foreign format).
     """
+    writable(old, new)
     if old.number == new.number:
         raise AdrError("self-relation", f"{old.id} cannot supersede itself")
     if old.status is not Status.ACCEPTED and not force:
@@ -507,6 +523,7 @@ def supersede(graph: AdrGraph, old: Adr, new: Adr, *, force: bool, today: dt.dat
 def link(graph: AdrGraph, src: Adr, relation: str, dst: Adr) -> bool:
     if relation not in LINKABLE:
         raise AdrError("bad-relation", f"cannot link with {relation!r}; use one of {LINKABLE}")
+    writable(src)
     if src.number == dst.number:
         raise AdrError("self-relation", f"{src.id} cannot {relation} itself")
     check_acyclic(graph, relation, src.number, dst.number)
@@ -520,16 +537,15 @@ def link(graph: AdrGraph, src: Adr, relation: str, dst: Adr) -> bool:
 
 
 def unlink(src: Adr, relation: str, dst: Adr) -> list[Adr]:
-    changed = []
     pairs = [(src, dst), (dst, src)] if relation == "relates-to" else [(src, dst)]
-    for holder, target in pairs:
-        if target.number in holder.relations[relation]:
-            set_relation(
-                holder, relation, [n for n in holder.relations[relation] if n != target.number]
-            )
-            save(holder)
-            changed.append(holder)
-    return changed
+    holders = [(h, t) for h, t in pairs if t.number in h.relations[relation]]
+    writable(*(h for h, _ in holders))
+    for holder, target in holders:
+        set_relation(
+            holder, relation, [n for n in holder.relations[relation] if n != target.number]
+        )
+        save(holder)
+    return [h for h, _ in holders]
 
 
 def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
@@ -538,13 +554,25 @@ def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
     Relations in other ADRs that point at the old number are rewritten, and `NNNN-slug.md` links
     in every body are updated. If the old number is shared by several ADRs, the numeric relations
     are left alone (they cannot tell which file is meant) and only the filename links change.
-    Raises `exists` if `to` is taken.
+    Raises `exists` if `to` is taken, or `not-imported` if `adr` or an ADR that refers to it is
+    in a foreign format.
     """
     if to in s.numbers:
         raise AdrError("exists", f"{to:04d} is already taken", number=to)
     old_name = adr.path.name
     new_path = adr.path.with_name(f"{to:04d}-{adr.slug}.md")
     unique = sum(1 for a in s.adrs if a.number == adr.number) == 1
+    writable(adr)
+    for other in s.adrs:
+        refers = any(adr.number in nums for nums in other.relations.values())
+        if not other.native and (refers or old_name in other.text):
+            raise AdrError(
+                "not-imported",
+                f"{other.id} ({other.path.name}) refers to {adr.id} and is in a foreign format, "
+                "so it cannot be rewritten; `adr import` converts it",
+                path=str(other.path),
+                number=other.number,
+            )
     changed: list[Adr] = []
     for other in s.adrs:
         touched = False

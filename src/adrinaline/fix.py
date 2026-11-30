@@ -22,6 +22,7 @@ def apply(s: AdrSet, loc: Location) -> list[Fix]:
     """Repair the codes ADR 0010 lists, write the files, return what changed.
 
     Renamed keys return early; call again on a reloaded set until it returns nothing.
+    Foreign ADRs (SPEC §4) are never written; their findings stay.
     """
     fixes: list[Fix] = []
     changed: dict[int, Adr] = {}
@@ -31,6 +32,8 @@ def apply(s: AdrSet, loc: Location) -> list[Fix]:
         fixes.append(Fix(code, str(adr.path), message))
 
     for adr in s.adrs:
+        if not adr.native:
+            continue
         for key in [k for k in adr.meta if k in SNAKE_KEYS]:
             new = key.replace("_", "-")
             if new in adr.meta:
@@ -49,6 +52,7 @@ def apply(s: AdrSet, loc: Location) -> list[Fix]:
                 other = nodes.get(n)
                 if (
                     other
+                    and other.native
                     and other.number != adr.number
                     and adr.number not in other.relations[inverse]
                 ):
@@ -59,7 +63,7 @@ def apply(s: AdrSet, loc: Location) -> list[Fix]:
                         f"{other.id} {inverse}: {other.relations[inverse]}",
                     )
     for adr in s.adrs:
-        if adr.relations["superseded-by"] and adr.status is not Status.SUPERSEDED:
+        if adr.native and adr.relations["superseded-by"] and adr.status is not Status.SUPERSEDED:
             adr.status = Status.SUPERSEDED  # keeps `date`: the decision date stands
             adr.meta["status"] = Status.SUPERSEDED.value
             done(adr, "status-mismatch", f"{adr.id} status: superseded")

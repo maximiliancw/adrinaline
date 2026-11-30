@@ -281,6 +281,7 @@ def cmd_new(ctx: Ctx) -> None:
             r: list({a.number: a for a in (repo.resolve(adrs, ref) for ref in refs)}.values())
             for r, refs in wanted.items()
         }
+        repo.writable(*targets["supersedes"])  # supersede writes the old ADR too
         for old in targets["supersedes"]:
             if old.status is not Status.ACCEPTED and not args.force:
                 raise AdrError(

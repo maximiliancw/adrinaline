@@ -289,3 +289,13 @@ def test_drift_commits_must_be_a_non_negative_integer(tmp_path, value):
     with pytest.raises(AdrError) as exc:
         repo.locate(tmp_path, {})
     assert exc.value.code == "bad-config"
+
+
+def test_save_refuses_a_foreign_adr(tmp_path):
+    path = tmp_path / "0002-b.md"
+    path.write_text("# B\n\n* Status: accepted\n* Date: 2020-01-02\n")
+    [adr] = repo.parse_all([(path, path.read_text())]).adrs
+    with pytest.raises(AdrError) as exc:
+        repo.save(adr)
+    assert exc.value.code == "not-imported"
+    assert path.read_text().startswith("# B")
