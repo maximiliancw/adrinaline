@@ -174,3 +174,15 @@ def test_check_fix_leaves_foreign_files_alone(initialized):
     assert path.read_bytes() == before
     found = {(f["code"], f["path"]) for f in result.json()["findings"]}
     assert ("status-mismatch", "docs/adr/0002-queue.md") in found
+
+
+def test_init_force_keeps_a_foreign_0001(initialized):
+    path = initialized.adr_dir / "0001-record-architecture-decisions.md"
+    path.unlink()
+    madr2(initialized, 1, "record-architecture-decisions")
+    before = path.read_bytes()
+    template = initialized.adr_dir / ".template.md"
+    template_before = template.read_bytes()
+    assert error_code(initialized.adr("init", "--force", "--json")) == (3, "not-imported")
+    assert path.read_bytes() == before
+    assert template.read_bytes() == template_before

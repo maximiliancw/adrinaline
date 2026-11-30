@@ -173,11 +173,13 @@ def cmd_init(ctx: Ctx) -> None:
     force = args.force
     loc.dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
+    first = next(loc.dir.glob("0001-*.md"), None)
+    if force and first:  # a foreign 0001 is read-only; a broken one (no Adr) may be replaced
+        repo.writable(*repo.parse_all([(first, first.read_text(encoding="utf-8"))]).adrs)
     if force or not loc.template.exists():
         loc.template.parent.mkdir(parents=True, exist_ok=True)
         repo.atomic_write(loc.template, repo.data_text("template.md"))
         written.append(loc.template)
-    first = next(loc.dir.glob("0001-*.md"), None)
     if force or first is None:
         target = first or loc.dir / "0001-record-architecture-decisions.md"
         meta, body = split(repo.data_text("0001.md"))
