@@ -139,10 +139,11 @@ def _foreign(path: Path, text: str, x: extract.Extraction) -> Adr:
 
 
 def _complete(adrs: list[Adr], amended: list[tuple[Adr, list[int]]]) -> None:
-    """Add the relation sides foreign ADRs state only once (SPEC §4): the inverse of their
-    `supersedes`/`superseded-by`, `amends` on the ADRs that "amended by" names, and one copy of a
-    `relates-to` both foreign sides declare (kept on the lower number). In memory only: `meta` is
-    untouched, so saving a native ADR does not write them."""
+    """Add the relation sides foreign ADRs state only once (SPEC §4): the inverse of every
+    `supersedes`/`superseded-by` edge with a foreign side (native pairs are left to `check`),
+    `amends` on the ADRs that "amended by" names, and one copy of a `relates-to` both foreign
+    sides declare (kept on the lower number). In memory only: `meta` is untouched, so saving a
+    native ADR does not write them."""
     by_number: dict[int, Adr] = {}
     for adr in adrs:
         by_number.setdefault(adr.number, adr)
@@ -152,11 +153,15 @@ def _complete(adrs: list[Adr], amended: list[tuple[Adr, list[int]]]) -> None:
             target.relations[name] = sorted([*target.relations[name], number])
 
     foreign = [adr for adr in adrs if not adr.native]
-    for adr in foreign:
+    for adr in adrs:
         for n in adr.relations["supersedes"]:
-            add(by_number.get(n), "superseded-by", adr.number)
+            other = by_number.get(n)
+            if other and not (adr.native and other.native):
+                add(other, "superseded-by", adr.number)
         for n in adr.relations["superseded-by"]:
-            add(by_number.get(n), "supersedes", adr.number)
+            other = by_number.get(n)
+            if other and not (adr.native and other.native):
+                add(other, "supersedes", adr.number)
     for adr, numbers in amended:
         for n in numbers:
             add(by_number.get(n), "amends", adr.number)
@@ -209,14 +214,19 @@ def parse_all(
         if x is None:
             problems.append(Finding(native.code, "error", str(path), native.message))
             continue
+        base = native
+        if native.code == "bad-filename":  # a foreign name: report what is wrong with the content
+            try:
+                parse_adr(Path(f"{number:04d}-x.md"), text)
+            except AdrError as exc:
+                base = AdrError(exc.code, exc.message.replace(f"{number:04d}-x.md", name))
         try:
             if x.problems:
-                raise AdrError(native.code, "; ".join(x.problems))
+                raise AdrError(base.code, "; ".join(x.problems))
             adr = _foreign(path, text, x)
         except AdrError as exc:
-            code = native.code if native.code != "bad-filename" else exc.code
-            message = f"{native.message}; {exc.message}; add the missing frontmatter by hand"
-            problems.append(Finding(code, "error", str(path), message))
+            message = f"{base.message}; {exc.message}; add the missing frontmatter by hand"
+            problems.append(Finding(base.code, "error", str(path), message))
             continue
         adrs.append(adr)
         amended.append((adr, x.amended_by))

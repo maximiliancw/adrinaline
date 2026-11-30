@@ -103,3 +103,18 @@ def test_relations_stated_on_one_side_are_completed(initialized):
     assert ("asymmetric-relation", "docs/adr/0003-new.md") not in found
     assert ("status-mismatch", "docs/adr/0002-old.md") in found
     assert (initialized.adr_dir / "0002-old.md").read_bytes() == before
+
+
+def test_broken_foreign_named_file_gets_the_code_of_what_is_broken(initialized):
+    initialized.write("docs/adr/adr-002-x.md", "anything\n")
+    [finding] = initialized.adr("check", "--json").json()["findings"]
+    assert (finding["code"], finding["severity"]) == ("no-frontmatter", "error")
+    assert "NNNN-slug.md" not in finding["message"]
+    assert "adr-002-x.md" in finding["message"]
+
+
+def test_foreign_named_file_missing_a_date_is_missing_field(initialized):
+    initialized.write("docs/adr/adr-002-x.md", "---\nstatus: accepted\n---\n# X\n")
+    [finding] = initialized.adr("check", "--json").json()["findings"]
+    assert (finding["code"], finding["severity"]) == ("missing-field", "error")
+    assert "NNNN-slug.md" not in finding["message"]

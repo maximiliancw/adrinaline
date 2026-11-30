@@ -24,6 +24,45 @@ def test_parse_all_reads_foreign_files_and_skips_helpers():
     assert [(f.code, f.severity) for f in s.problems] == [("foreign-format", "warning")]
 
 
+def test_parse_all_completes_relations_when_either_side_is_foreign():
+    def foreign(n, extra=""):
+        return (
+            Path(f"d/{n:04d}-f{n}.md"),
+            f"# {n}. F\n\n* Status: accepted\n* Date: 2020-01-01\n{extra}",
+        )
+
+    def native(n, extra=""):
+        text = f"---\nstatus: accepted\ndate: 2020-01-01\n{extra}---\n# N\n"
+        return (Path(f"d/{n:04d}-n{n}.md"), text)
+
+    s = repo.parse_all(
+        [
+            native(1, "supersedes: [4]\n"),  # native side states it; foreign 4 gains superseded-by
+            native(2),
+            foreign(
+                3, "* Superseded by: ADR-0002\n"
+            ),  # foreign states it; native 2 gains supersedes
+            foreign(4),
+            foreign(5, "* Amended by: ADR-0002\n"),  # foreign "amended by" -> amends on 2
+            foreign(6, "* Related to: ADR-0007\n"),
+            foreign(7, "* Related to: ADR-0006\n"),  # declared on both sides: kept once, on 6
+            native(8, "supersedes: [9]\n"),  # native-to-native pairs are left to `check`
+            native(9),
+        ]
+    )
+    rel = {a.number: a.relations for a in s.adrs}
+    assert rel[4]["superseded-by"] == [1]
+    assert rel[2]["supersedes"] == [3]
+    assert rel[2]["amends"] == [5]
+    assert rel[6]["relates-to"] == [7] and rel[7]["relates-to"] == []
+    assert rel[9]["superseded-by"] == []
+    assert (
+        rel[1]["supersedes"] == [4]
+        and next(a for a in s.adrs if a.number == 1).meta.get("superseded-by") is None
+    )
+    assert not [f for f in s.problems if f.severity == "error"]
+
+
 def test_slugify():
     assert repo.slugify("Use PostgreSQL 16!") == "use-postgresql-16"
     assert repo.slugify("Über-Caching für APIs") == "uber-caching-fur-apis"
