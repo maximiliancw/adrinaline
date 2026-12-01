@@ -37,6 +37,12 @@ def test_duplicates_gaps_and_template():
     }
 
 
+def test_gaps_are_reported_per_run():
+    s = parse_all([(Path(f"d/{n:04d}-a.md"), GOOD) for n in (1, 3, 9, 1_700_000_000)])
+    gaps = [f.message for f in run_checks(s, template_exists=True) if f.code == "number-gap"]
+    assert gaps == ["0002 is missing", "0004 to 0008 are missing", "0010 to 1699999999 are missing"]
+
+
 def test_broken_file_number_is_not_a_gap():
     s = parse_all(
         [(Path("d/0001-a.md"), GOOD), (Path("d/0002-b.md"), "broken"), (Path("d/0003-c.md"), GOOD)]

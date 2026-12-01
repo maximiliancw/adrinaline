@@ -439,17 +439,13 @@ def next_number(loc: Location) -> tuple[int, dict[int, str]]:
 
     One more than the highest number in the directory or on any other branch or remote-tracking
     ref; `skipped` maps numbers above the local maximum that another ref already holds to that
-    ref. Any numbered `.md` file (model.number_of) holds its number, foreign and broken ones
-    included.
+    ref. Any numbered `.md` file (model.number_of) holds its number, and so does a foreign or
+    broken file that carries one in an `id` key or its title.
     """
-    held = numbers_in(loc.dir)
-    top = max(held, default=0)
+    top = max(numbers_in(loc.dir) | load(loc).numbers, default=0)
     remote = git.numbers_on_refs(loc.root, loc.dir) if loc.root else {}
     skipped = {n: ref for n, ref in remote.items() if n > top}
-    number = max([top, *skipped]) + 1
-    while number in held:  # a foreign or broken file holds its number too
-        number += 1
-    return number, skipped
+    return max([top, *skipped]) + 1, skipped
 
 
 _STALE_RESERVATION = 3600  # seconds; a crashed/killed `new` leaves a .NNNN.tmp behind forever
@@ -564,8 +560,10 @@ def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
     unique = sum(1 for a in s.adrs if a.number == adr.number) == 1
     writable(adr)
     for other in s.adrs:
-        refers = any(adr.number in nums for nums in other.relations.values())
-        if not other.native and (refers or old_name in other.text):
+        if not other.native and (
+            any(adr.number in other.meta.get(name, ()) for name in STORED_RELATIONS)
+            or old_name in other.text
+        ):  # what the file declares: completed relations are in memory only
             raise AdrError(
                 "not-imported",
                 f"{other.id} ({other.path.name}) refers to {adr.id} and is in a foreign format, "
@@ -575,13 +573,14 @@ def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
             )
     changed: list[Adr] = []
     for other in s.adrs:
+        if not other.native:
+            continue  # refused above if it refers to `adr`; completed relations are not on disk
         touched = False
         if unique and other is not adr:
             for name in STORED_RELATIONS:
-                if adr.number in other.relations[name]:
-                    set_relation(
-                        other, name, [to if n == adr.number else n for n in other.relations[name]]
-                    )
+                stored = list(other.meta.get(name, ()))  # not `relations`: completed ones are
+                if adr.number in stored:  # in memory only and must not reach the disk
+                    set_relation(other, name, [to if n == adr.number else n for n in stored])
                     touched = True
         if old_name in other.body:
             other.body = other.body.replace(old_name, new_path.name)

@@ -254,7 +254,7 @@ Keys are matched case-insensitively.
 
 | Field | Native key | Rule |
 |---|---|---|
-| number | (filename) | Filename `^(?:adr[-_]?)?(\d+)[-_.]`, case-insensitive, unless the digits are 8 long and form a valid `YYYYMMDD` date. Else an `id` or `adr` key (frontmatter or metadata line) whose whole value is a number (`ADR-0009`, `5`), else `ADR-N` at the start of the `# ` heading. Else, or when the number is 0 (`0000-template.md`), not an ADR. |
+| number | (filename) | Filename `^(?:adr[-_]?)?(\d+)[-_.]`, case-insensitive, unless the name starts with a valid `YYYYMMDD` or `YYYY-MM-DD` date. Else an `id` or `adr` key (frontmatter or metadata line) whose whole value is a number (`ADR-0009`, `5`), else `ADR-N` at the start of the `# ` heading. Else, or when the number is 0 (`0000-template.md`), not an ADR. |
 | slug | (filename) | Filename stem without the number prefix (`adr-003-`, `0002-`), slugified (§4); if empty, the slugified title. |
 | title | H1 | First `# ` heading without a leading number prefix: `42. `, `0004: `, `ADR-003: `, `ADR-0010 — `, `ADR 7 - `, `ADR: ` (separators `.`, `:`, `—`, `–`, `-`). |
 | status | `status` | First word of the value, case-folded, through the synonym table. Anything else is unresolved. |
@@ -530,7 +530,7 @@ Each finding has a stable `code`, a `severity` (`error`, `warning` or
 | `self-relation` | error | ADR relates to itself |
 | `cycle` | error | Cycle in `supersedes` or `depends-on` |
 | `status-mismatch` | error | `superseded-by` set but status ≠ `superseded`, or vice versa |
-| `number-gap` | warning | A number between 1 and the maximum is missing and not present on any local branch or remote-tracking ref other than the current one (§10; refs are not consulted with `--at`) |
+| `number-gap` | warning | A number between 1 and the maximum is missing and not present on any local branch or remote-tracking ref other than the current one (§10; refs are not consulted with `--at`); one finding per run of missing numbers |
 | `no-template` | warning | `.template.md` missing |
 | `bad-scope` | error | `scope` is not a list of relative glob strings |
 | `unknown-relation-key` | warning | Frontmatter uses a snake_case key (`superseded_by`, `depends_on`, `relates_to`, `review_by`, `revisit_if`); the hyphenated key is meant |

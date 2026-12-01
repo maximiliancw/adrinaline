@@ -1,6 +1,7 @@
 """Validation rules for `adr check`. Each rule returns Finding objects."""
 
 import datetime as dt
+import itertools
 import re
 from collections import defaultdict
 from pathlib import PurePosixPath
@@ -38,10 +39,20 @@ def _duplicates(s: AdrSet) -> list[Finding]:
 
 
 def _gaps(s: AdrSet, taken_elsewhere: set[int]) -> list[Finding]:
+    """One finding per run of missing numbers, so a stray huge number costs one finding."""
+    top = max(s.numbers, default=0)
+    held = sorted({0, top} | {n for n in s.numbers | taken_elsewhere if n < top})
     return [
-        Finding("number-gap", "warning", "", f"{n:04d} is missing")
-        for n in range(1, max(s.numbers, default=0))
-        if n not in s.numbers and n not in taken_elsewhere
+        Finding(
+            "number-gap",
+            "warning",
+            "",
+            f"{low + 1:04d} is missing"
+            if high - low == 2
+            else f"{low + 1:04d} to {high - 1:04d} are missing",
+        )
+        for low, high in itertools.pairwise(held)
+        if high - low > 1
     ]
 
 

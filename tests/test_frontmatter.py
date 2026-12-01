@@ -50,6 +50,7 @@ def test_empty_frontmatter_is_an_empty_mapping():
         "---\nstatus: x\n",
         "---\n- a list\n---\n# T\n",
         "---\nkey: [unclosed\n---\n# T\n",
+        "---\n#{]:\n>- #\n---\n# T\n",  # ruamel raises AssertionError on this one
     ],
 )
 def test_invalid_frontmatter_raises(text):

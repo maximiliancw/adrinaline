@@ -345,7 +345,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     )
     for field_name, mine, line, norm in checks:
         if mine and line and norm(mine) != norm(line[1]) and norm(line[1]):
-            shown = ", ".join(mine) if isinstance(mine, list) else str(mine)
+            shown = ", ".join(map(str, mine)) if isinstance(mine, list) else str(mine)
             x.conflicts.append(
                 f"{field_name}: {shown} (frontmatter) but {line[1]} (line {line[0]})"
             )

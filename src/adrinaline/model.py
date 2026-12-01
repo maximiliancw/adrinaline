@@ -19,22 +19,24 @@ from adrinaline.frontmatter import (
 FILENAME_RE = re.compile(r"^(\d{4,})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 
 _NUMBERED = re.compile(r"^(?:adr[-_]?)?(\d+)[-_.]", re.I)
+# `YYYYMMDD-` or `YYYY-MM-DD-`; a leading zero is a zero-padded ADR number (`0001-10-12-x.md`)
+_DATED = re.compile(r"^([1-9]\d{3})-?(\d{2})-?(\d{2})[-_.]")
 
 
 def number_of(name: str) -> int | None:
     """The ADR number a file name carries (`0042-x.md`, `42-x.md`, `adr-003-x.md`, `ADR_3.md`),
-    or None: not a `.md` file, number 0 (a template), or an 8-digit `YYYYMMDD` date (log4brains)."""
+    or None: not a `.md` file, number 0 (a template), or a `YYYYMMDD` (log4brains) or
+    `YYYY-MM-DD` date."""
     match = _NUMBERED.match(name)
     if not match or not name.endswith(".md") or int(match[1]) == 0:
         return None
-    digits = match[1]
-    if len(digits) == 8:
+    if dated := _DATED.match(name):
         try:
-            dt.date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+            dt.date(*map(int, dated.groups()))
             return None
         except ValueError:
             pass
-    return int(digits)
+    return int(match[1])
 
 
 class Status(StrEnum):

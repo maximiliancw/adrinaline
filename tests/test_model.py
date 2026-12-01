@@ -129,6 +129,9 @@ def test_broken_frontmatter_keeps_its_own_message():
         ("0000-template.md", None),
         ("20210101-x.md", None),  # log4brains date name
         ("20219999-x.md", 20219999),  # not a date
+        ("2021-03-04-use-x.md", None),  # ISO date name
+        ("2021-13-04-x.md", 2021),  # not a date
+        ("0001-10-12-x.md", 1),  # zero-padded number, not a year
         ("notes.md", None),
         ("0003-x.png", None),
     ],

@@ -251,3 +251,68 @@ def test_status_commands_name_the_write_guard_before_the_transition(initialized)
     madr2(initialized, 2, "queue")  # already accepted: the transition alone would say otherwise
     for args in (["accept", "2"], ["reject", "2"], ["deprecate", "2"], ["review", "2"]):
         assert error_code(initialized.adr(*args, "--json")) == (3, "not-imported"), args
+
+
+def test_conflicting_non_string_values_do_not_crash(initialized):
+    initialized.write(
+        "docs/adr/adr-002-x.md",
+        "---\nstatus: accepted\ndate: 2020-01-01\ntags: [1, 2]\n---\n# X\n\n- Tags: a, b\n",
+    )
+    result = initialized.adr("check", "--json")
+    assert result.code == 0, result.err
+    assert "conflict" in {c for c, _, _ in codes(result)}
+
+
+def test_init_does_not_reuse_a_number_a_foreign_file_holds(initialized):
+    (initialized.adr_dir / "0001-record-architecture-decisions.md").unlink()
+    initialized.write(
+        "docs/adr/adr-001-use-x.md", "# Use X\n\n* Status: accepted\n* Date: 2020-01-01\n"
+    )
+    assert initialized.adr("init").code == 0
+    assert not list(initialized.adr_dir.glob("0001-*.md"))
+
+
+def test_new_skips_a_number_a_foreign_file_carries_in_its_title(initialized):
+    initialized.write(
+        "docs/adr/use-postgres.md",
+        "# ADR-2: Use Postgres\n\n* Status: accepted\n* Date: 2020-01-01\n",
+    )
+    assert initialized.adr("new", "Y").out.strip().endswith("0003-y.md")
+
+
+def test_renumber_ignores_relations_completed_in_memory(initialized):
+    madr2(
+        initialized, 3, "old"
+    )  # states nothing about 0004; completion adds superseded-by in memory
+    initialized.write_adr(4, "new", supersedes=[3])
+    result = initialized.adr("renumber", "4", "--to", "9", "--json")
+    assert result.code == 0, result.out
+    assert (initialized.adr_dir / "0009-new.md").is_file()
+
+
+def test_index_encodes_foreign_file_names(initialized):
+    initialized.write(
+        "docs/adr/ADR 2 - Use X (draft).md",
+        "# ADR-2: Use X\n\n* Status: accepted\n* Date: 2020-01-01\n",
+    )
+    assert "(ADR%202%20-%20Use%20X%20%28draft%29.md)" in initialized.adr("index").out
+
+
+def test_init_does_not_reuse_a_number_a_foreign_title_holds(initialized):
+    (initialized.adr_dir / "0001-record-architecture-decisions.md").unlink()
+    initialized.write(
+        "docs/adr/use-x.md", "# ADR-1: Use X\n\n* Status: accepted\n* Date: 2020-01-01\n"
+    )
+    assert initialized.adr("init").code == 0
+    assert not list(initialized.adr_dir.glob("0001-*.md"))
+
+
+def test_renumber_does_not_save_relations_completed_in_memory(initialized):
+    initialized.write_adr(3, "old")
+    initialized.write_adr(4, "new", supersedes=[3])
+    initialized.write(  # completion adds 5 to 0004's supersedes, in memory only
+        "docs/adr/use-z.md",
+        "# ADR-5: Use Z\n\n* Status: superseded by ADR-0004\n* Date: 2020-01-01\n",
+    )
+    assert initialized.adr("renumber", "3", "--to", "9").code == 0
+    assert "supersedes: [9]" in (initialized.adr_dir / "0004-new.md").read_text()

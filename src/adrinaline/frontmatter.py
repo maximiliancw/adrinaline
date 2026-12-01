@@ -39,7 +39,7 @@ def split(text: str) -> tuple[CommentedMap, str]:
                 data = _yaml().load("".join(lines[1:end]))
             except ValueError as exc:
                 raise FrontmatterDateError(f"invalid YAML: {exc}") from exc
-            except YAMLError as exc:
+            except (YAMLError, AssertionError) as exc:  # ruamel asserts on some malformed input
                 raise FrontmatterError(f"invalid YAML: {exc}") from exc
             if data is None:
                 data = CommentedMap()

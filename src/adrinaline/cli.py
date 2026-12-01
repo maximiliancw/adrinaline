@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 from adrinaline import __version__, drift, fix, git, prime, repo
 from adrinaline.check import run_checks
@@ -180,7 +181,7 @@ def cmd_init(ctx: Ctx) -> None:
         loc.template.parent.mkdir(parents=True, exist_ok=True)
         repo.atomic_write(loc.template, repo.data_text("template.md"))
         written.append(loc.template)
-    if force or first is None:
+    if force or (first is None and 1 not in repo.load(loc).numbers):
         target = first or loc.dir / "0001-record-architecture-decisions.md"
         meta, body = split(repo.data_text("0001.md"))
         meta["date"] = today()
@@ -453,7 +454,8 @@ def cmd_index(ctx: Ctx) -> None:
     adrs = ctx.load().adrs
     rows = ["| ADR | Title | Status | Date |", "|---|---|---|---|"]
     rows += [
-        f"| [{a.id}]({a.path.name}) | {a.title.replace('|', '\\|')} | {a.status} | {a.date} |"
+        f"| [{a.id}]({quote(a.path.name)}) | {a.title.replace('|', '\\|')} "
+        f"| {a.status} | {a.date} |"
         for a in adrs
     ]
     ctx.out.result([adr_dict(a, ctx.out) for a in adrs], "\n".join(rows))
