@@ -245,3 +245,9 @@ def test_native_with_a_bad_date_stays_bad_date(initialized):
     assert [(c, s) for c, s, p in codes(result) if p.endswith("0002-x.md")] == [
         ("bad-date", "error")
     ]
+
+
+def test_status_commands_name_the_write_guard_before_the_transition(initialized):
+    madr2(initialized, 2, "queue")  # already accepted: the transition alone would say otherwise
+    for args in (["accept", "2"], ["reject", "2"], ["deprecate", "2"], ["review", "2"]):
+        assert error_code(initialized.adr(*args, "--json")) == (3, "not-imported"), args

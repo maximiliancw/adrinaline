@@ -461,6 +461,7 @@ def cmd_index(ctx: Ctx) -> None:
 
 def cmd_review(ctx: Ctx) -> None:
     adr = repo.resolve(ctx.load().adrs, ctx.args.ref)
+    repo.writable(adr)
     until = iso_date(ctx.args.until) if ctx.args.until else None
     repo.record_review(adr, today(), until)
     repo.save(adr)
@@ -471,6 +472,7 @@ def cmd_review(ctx: Ctx) -> None:
 def _set_status(to: Status) -> Callable[[Ctx], None]:
     def cmd(ctx: Ctx) -> None:
         adr = repo.resolve(ctx.load().adrs, ctx.args.ref)
+        repo.writable(adr)
         before = adr.status
         repo.transition(adr, to, force=ctx.args.force, today=today())
         repo.save(adr)
