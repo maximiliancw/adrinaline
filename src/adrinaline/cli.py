@@ -175,7 +175,7 @@ def cmd_init(ctx: Ctx) -> None:
     written: list[Path] = []
     first = next(loc.dir.glob("0001-*.md"), None)
     if force and first:  # a foreign 0001 is read-only; a broken one (no Adr) may be replaced
-        repo.writable(*repo.parse_all([(first, repo._read(first))]).adrs)
+        repo.writable(*(a for a in repo.load(loc).adrs if a.path == first))
     if force or not loc.template.exists():
         loc.template.parent.mkdir(parents=True, exist_ok=True)
         repo.atomic_write(loc.template, repo.data_text("template.md"))

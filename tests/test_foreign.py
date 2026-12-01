@@ -204,3 +204,13 @@ def test_prime_names_foreign_adrs(initialized):  # design criterion 47
     assert "Read-only, in a foreign format: 1." in text
     assert "adr import --write" in text
     assert initialized.adr("prime", "--json").json()["foreign"] == 1
+
+
+def test_init_force_keeps_a_committed_dateless_foreign_0001(initialized):
+    path = initialized.adr_dir / "0001-use-madr.md"
+    (initialized.adr_dir / "0001-record-architecture-decisions.md").unlink()
+    path.write_text("---\nstatus: accepted\n---\n# Use MADR\n", encoding="utf-8")
+    initialized.commit_all()
+    before = path.read_bytes()
+    assert error_code(initialized.adr("init", "--force", "--json")) == (3, "not-imported")
+    assert path.read_bytes() == before
