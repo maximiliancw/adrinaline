@@ -1,9 +1,10 @@
 name: docs
 
+# Called by release.yml after PyPI publishing, so the site never describes an
+# unreleased version; dispatch by hand to publish a docs-only fix.
 on:
-  push:
-    branches: [main]
-    paths: ["docs/**", "src/**", "README.md", "zensical.toml"]
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

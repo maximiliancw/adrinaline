@@ -112,6 +112,14 @@ jobs:
           if-no-files-found: error
       - run: uv publish
 
+  docs:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: $/.github/workflows/docs.yml
+
   github-release:
     needs: [tag, publish]
     runs-on: ubuntu-latest

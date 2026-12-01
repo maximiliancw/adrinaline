@@ -557,7 +557,8 @@ cites nothing.
   to `main` releases when commitizen finds a bump: `uv build`, maintainer
   approval in the `release` environment (ADR 0007), tag, PyPI trusted
   publishing, GitHub Release (ADR 0006). Docs are built with zensical and
-  published to GitHub Pages.
+  published to GitHub Pages after PyPI publishing, so they match the latest
+  release; a manual run publishes docs-only fixes.
 
 ## 16. Acceptance criteria
 
