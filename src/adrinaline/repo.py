@@ -154,14 +154,11 @@ def _complete(adrs: list[Adr], amended: list[tuple[Adr, list[int]]]) -> None:
 
     foreign = [adr for adr in adrs if not adr.native]
     for adr in adrs:
-        for n in adr.relations["supersedes"]:
-            other = by_number.get(n)
-            if other and not (adr.native and other.native):
-                add(other, "superseded-by", adr.number)
-        for n in adr.relations["superseded-by"]:
-            other = by_number.get(n)
-            if other and not (adr.native and other.native):
-                add(other, "supersedes", adr.number)
+        for name, inverse in (("supersedes", "superseded-by"), ("superseded-by", "supersedes")):
+            for n in adr.relations[name]:
+                other = by_number.get(n)
+                if other and not (adr.native and other.native):
+                    add(other, inverse, adr.number)
     for adr, numbers in amended:
         for n in numbers:
             add(by_number.get(n), "amends", adr.number)
@@ -220,12 +217,14 @@ def parse_all(
                 parse_adr(Path(f"{number:04d}-x.md"), text)
             except AdrError as exc:
                 base = AdrError(exc.code, exc.message.replace(f"{number:04d}-x.md", name))
-        try:
-            if x.problems:
-                raise AdrError(base.code, "; ".join(x.problems))
-            adr = _foreign(path, text, x)
-        except AdrError as exc:
-            message = f"{base.message}; {exc.message}; add the missing frontmatter by hand"
+        missing = x.problems
+        if not missing:
+            try:
+                adr = _foreign(path, text, x)
+            except AdrError as exc:
+                missing = [exc.message]
+        if missing:
+            message = f"{base.message}; {'; '.join(missing)}; add the missing frontmatter by hand"
             problems.append(Finding(base.code, "error", str(path), message))
             continue
         adrs.append(adr)
@@ -247,7 +246,7 @@ def parse_all(
 
 
 def _read(path: Path) -> str:
-    if path.name.startswith(".") or path.suffix != ".md":
+    if path.name.startswith(".") or path.suffix != ".md" or path.name.lower() in SKIPPED:
         return ""  # skipped or warned about by parse_all; never read
     try:
         return path.read_text(encoding="utf-8")
@@ -443,11 +442,12 @@ def next_number(loc: Location) -> tuple[int, dict[int, str]]:
     ref. Any numbered `.md` file (model.number_of) holds its number, foreign and broken ones
     included.
     """
-    top = max(numbers_in(loc.dir), default=0)
+    held = numbers_in(loc.dir)
+    top = max(held, default=0)
     remote = git.numbers_on_refs(loc.root, loc.dir) if loc.root else {}
     skipped = {n: ref for n, ref in remote.items() if n > top}
     number = max([top, *skipped]) + 1
-    while _taken(loc.dir, number):  # a foreign or broken file holds its number too
+    while number in held:  # a foreign or broken file holds its number too
         number += 1
     return number, skipped
 

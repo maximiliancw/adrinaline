@@ -65,6 +65,9 @@ _TITLE_PREFIX = re.compile(r"^(?:ADR[-_ ]?\d*|\d+)\s*[:.—–-]\s+", re.I)
 _ID = re.compile(r"(?:ADR[-_ ]?)?(\d+)", re.I)
 _H1_NUMBER = re.compile(r"^ADR[-_ ]?(\d+)", re.I)
 _STEM_NUMBER = re.compile(r"^(?:adr[-_]?)?\d+[-_.]?", re.I)
+_TABLE_KEY = re.compile(r"[A-Za-z][A-Za-z -]*:?")
+_METADATA_START = re.compile(r"\s*(?:>|[-*+]\s|\|)")
+_WORD = re.compile(r"[A-Za-z]+")
 
 
 @dataclass
@@ -87,8 +90,8 @@ class Extraction:
     amended_by: list[int] = field(default_factory=list)
 
 
-_STATUSES = "|".join(s.value for s in Status)
-_NATIVE_STATUS = re.compile(rf"status:[ \t]*([\"']?)(?:{_STATUSES})\1[ \t]*")
+_STATUS_WORDS = frozenset(s.value for s in Status)
+_NATIVE_STATUS = re.compile(rf"status:[ \t]*([\"']?)(?:{'|'.join(_STATUS_WORDS)})\1[ \t]*")
 
 
 def native_shaped(name: str, text: str) -> bool:
@@ -98,37 +101,30 @@ def native_shaped(name: str, text: str) -> bool:
     a `status:` line that is only a native status word and a `date:` line."""
     if not FILENAME_RE.match(name):
         return False
-    try:
-        meta, _ = split(text)
-    except FrontmatterMissing:
-        return False
-    except FrontmatterError:
-        lines = text.splitlines()
-        end = next((i for i, line in enumerate(lines[1:], 1) if line == "---"), len(lines))
-        block = lines[1:end]
-        return (
-            end < len(lines)
-            and any(_NATIVE_STATUS.fullmatch(line) for line in block)
-            and any(line.startswith("date:") for line in block)
+    meta, raw, _, _ = _split(text)
+    if raw:
+        block = [line for _, line in raw]
+        return any(_NATIVE_STATUS.fullmatch(line) for line in block) and any(
+            line.startswith("date:") for line in block
         )
     status = meta.get("status")
-    return isinstance(status, str) and status in {s.value for s in Status} and "date" in meta
+    return isinstance(status, str) and status in _STATUS_WORDS and "date" in meta
 
 
-def _split(text: str) -> tuple[CommentedMap | None, list[tuple[int, str]], str, int]:
-    """(valid frontmatter or None, the numbered lines of a frontmatter block that is not valid
-    YAML, the body, the line number where the body starts)."""
+def _split(text: str) -> tuple[CommentedMap, list[tuple[int, str]], str, int]:
+    """(the frontmatter, empty unless it is valid YAML; the numbered lines of a frontmatter block
+    that is not valid YAML; the body; the line number where the body starts)."""
     try:
         meta, body = split(text)
     except FrontmatterMissing:
-        return None, [], text, 1
+        return CommentedMap(), [], text, 1
     except FrontmatterError:
         lines = text.splitlines(keepends=True)
         end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip("\r\n") == "---"), None)
         if end is None:
-            return None, [], text, 1
+            return CommentedMap(), [], text, 1
         raw = [(i + 1, lines[i].rstrip("\r\n")) for i in range(1, end)]
-        return None, raw, "".join(lines[end + 1 :]), end + 2
+        return CommentedMap(), raw, "".join(lines[end + 1 :]), end + 2
     return meta, [], body, len(text[: len(text) - len(body)].splitlines()) + 1
 
 
@@ -167,7 +163,7 @@ def _pairs(line: str) -> list[tuple[str, str]]:
     text = _plain(line)
     if text.startswith("|"):
         cells = [c.strip() for c in text.strip("|").split("|")]
-        if len(cells) >= 2 and re.fullmatch(r"[A-Za-z][A-Za-z -]*:?", cells[0]):
+        if len(cells) >= 2 and _TABLE_KEY.fullmatch(cells[0]):
             return [(cells[0].rstrip(":").strip().lower(), cells[1])]
         return []
     return [
@@ -179,7 +175,7 @@ def _pairs(line: str) -> list[tuple[str, str]]:
 
 def _metadata(line: str) -> bool:
     """A header line shaped like metadata: a list item, blockquote or table row, or `Key: value`."""
-    return bool(re.match(r"\s*(?:>|[-*+]\s|\|)", line) or _pairs(line))
+    return bool(_METADATA_START.match(line) or _pairs(line))
 
 
 def _refs(text: str, pos: int) -> list[int]:
@@ -213,7 +209,7 @@ def _scan(text: str, relations: dict[str, set[int]], amended_by: set[int]) -> No
 
 def _status(value: str) -> tuple[Status | None, str, int]:
     """The native status of a status value, its first word and where that word ends."""
-    match = re.search(r"[A-Za-z]+", value)
+    match = _WORD.search(value)
     if not match:
         return None, "", 0
     return SYNONYMS.get(match[0].lower()), match[0], match.end()
@@ -238,12 +234,15 @@ def _names(value: Any) -> list[str]:
     return [str(item).strip().strip("\"'") for item in items if str(item).strip()]
 
 
-def _number(
-    name: str, front: Mapping | None, pairs: list[tuple[int, str, str]], h1: str
-) -> int | None:
+def _first(pairs: list[tuple[int, str, str]], *keys: str) -> tuple[int, str] | None:
+    """The line number and value of the first metadata line with one of `keys`."""
+    return next(((n, v) for n, key, v in pairs if key in keys), None)
+
+
+def _number(name: str, front: Mapping, pairs: list[tuple[int, str, str]], h1: str) -> int | None:
     if (n := number_of(name)) is not None:
         return n
-    ids = [str(front.get(k, "")) for k in ("id", "adr")] if front is not None else []
+    ids = [str(front.get(k, "")) for k in ("id", "adr")]
     ids += [value for _, key, value in pairs if key in ("id", "adr")]
     for value in ids:
         if match := _ID.fullmatch(value.strip()):
@@ -260,9 +259,9 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     header, status_lines = _sections(body, start)
     lines = raw + header
     pairs = [(n, key, value) for n, line in lines for key, value in _pairs(line)]
-    meta = front if front is not None else CommentedMap()
+    meta = front
     problems: list[str] = []
-    if front is None:  # keep the other keys of a frontmatter block that is not valid YAML
+    if raw:  # keep the other keys of a frontmatter block that is not valid YAML
         for i, (_, line) in enumerate(raw):
             for key, value in _pairs(line):
                 nested = not value and any(
@@ -290,7 +289,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     amended_by: set[int] = set()
 
     candidates: list[tuple[str, str]] = []
-    if front is not None and front.get("status") is not None:
+    if front.get("status") is not None:
         candidates.append((str(front["status"]), "frontmatter"))
     candidates += [(value, f"line {n}") for n, key, value in pairs if key == "status"]
     if status_lines:
@@ -318,7 +317,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
                     break
 
     dated: list[tuple[Any, str]] = []
-    if front is not None and "date" in front:
+    if "date" in front:
         dated.append((front["date"], "frontmatter"))
     dated += [(value, f"line {n}") for n, key, value in pairs if key == "date"]
     dated += candidates
@@ -333,39 +332,33 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     else:
         x.sources["date"] = date[1]
 
-    front_makers = next(
-        (front[k] for k in MAKERS if front is not None and front.get(k) is not None), None
-    )
-    line_makers = next(((n, v) for n, key, v in pairs if key in MAKERS), None)
-    front_tags = front.get("tags") if front is not None else None
-    line_tags = next(((n, v) for n, key, v in pairs if key == "tags"), None)
+    front_makers = next((front[k] for k in MAKERS if front.get(k) is not None), None)
+    line_makers = _first(pairs, *MAKERS)
+    line_tags = _first(pairs, "tags")
     makers = front_makers or (line_makers[1] if line_makers else None)
-    tags = front_tags or (line_tags[1] if line_tags else None)
+    tags = front.get("tags") or (line_tags[1] if line_tags else None)
 
-    if front is not None:  # frontmatter wins; a metadata line with another value is a conflict
-        line_date = next(((n, v) for n, key, v in pairs if key == "date"), None)
-        checks = (
-            ("date", front.get("date"), line_date, _iso),
-            ("decision-makers", front_makers, line_makers, _names),
-            ("tags", front_tags, line_tags, _names),
-        )
-        for field_name, mine, line, norm in checks:
-            if mine and line and norm(mine) != norm(line[1]) and norm(line[1]):
-                shown = ", ".join(mine) if isinstance(mine, list) else str(mine)
-                x.conflicts.append(
-                    f"{field_name}: {shown} (frontmatter) but {line[1]} (line {line[0]})"
-                )
+    checks = (  # frontmatter wins; a metadata line with another value is a conflict
+        ("date", front.get("date"), _first(pairs, "date"), _iso),
+        ("decision-makers", front_makers, line_makers, _names),
+        ("tags", front.get("tags"), line_tags, _names),
+    )
+    for field_name, mine, line, norm in checks:
+        if mine and line and norm(mine) != norm(line[1]) and norm(line[1]):
+            shown = ", ".join(mine) if isinstance(mine, list) else str(mine)
+            x.conflicts.append(
+                f"{field_name}: {shown} (frontmatter) but {line[1]} (line {line[0]})"
+            )
 
-    if front is not None:
-        for key in (*STORED_RELATIONS, "related"):
-            value = front.get(key)
-            items = value if isinstance(value, list) else [] if value is None else [value]
-            name = "relates-to" if key == "related" else key
-            for item in items:
-                if isinstance(item, int) and not isinstance(item, bool):
-                    relations[name].add(item)
-                elif isinstance(item, str):
-                    relations[name].update(_refs(item, 0))
+    for key in (*STORED_RELATIONS, "related"):
+        value = front.get(key)
+        items = value if isinstance(value, list) else [] if value is None else [value]
+        name = "relates-to" if key == "related" else key
+        for item in items:
+            if isinstance(item, int) and not isinstance(item, bool):
+                relations[name].add(item)
+            elif isinstance(item, str):
+                relations[name].update(_refs(item, 0))
     for value, _ in candidates:
         _scan(value, relations, amended_by)
     for _, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
