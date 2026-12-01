@@ -57,9 +57,10 @@ _ADR_N = re.compile(r"ADR[-_ ]?(\d+)\b", re.I)
 _PADDED = re.compile(r"0\d{3,}\b")
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
-_PAIR = re.compile(r"([A-Za-z][\w -]*?)\s*:\s*(.*)")
+_PAIR = re.compile(r"([A-Za-z](?:[\w -]*\w)?)\s*:\s*(.*)")
 _MARKER = re.compile(r"^\s*(?:>\s?)*(?:[-*+]\s+)?")
-_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"(#{1,6})\s+(.*)")  # linear: the closing `#`s are stripped in Python
+_SEPARATOR = re.compile(r"(?<!\s)\s+[·|]\s+")  # the lookbehind keeps a space run from rescanning
 _TITLE_PREFIX = re.compile(r"^(?:ADR[-_ ]?\d*|\d+)\s*[:.—–-]\s+", re.I)
 _ID = re.compile(r"(?:ADR[-_ ]?)?(\d+)", re.I)
 _H1_NUMBER = re.compile(r"^ADR[-_ ]?(\d+)", re.I)
@@ -124,7 +125,9 @@ def _sections(body: str, start: int) -> tuple[list[tuple[int, str]], list[tuple[
     in_header, in_status, seen_status, seen_title = True, False, False, False
     for n, line in enumerate(body.splitlines(), start):
         if heading := _HEADING.match(line):
-            is_status = heading[2].rstrip(":").strip().lower() == "status"
+            is_status = (
+                heading[2].strip().rstrip("#").strip().rstrip(":").strip().lower() == "status"
+            )
             if (seen_title or len(heading[1]) > 1) and not is_status:
                 in_header = False
             seen_title = seen_title or len(heading[1]) == 1
@@ -154,7 +157,7 @@ def _pairs(line: str) -> list[tuple[str, str]]:
         return []
     return [
         (m[1].strip().lower(), m[2].strip())
-        for part in re.split(r"\s+[·|]\s+", text)
+        for part in _SEPARATOR.split(text)
         if (m := _PAIR.fullmatch(part.strip()))
     ]
 

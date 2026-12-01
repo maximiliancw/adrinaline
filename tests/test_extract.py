@@ -1,4 +1,5 @@
 import datetime as dt
+import time
 from pathlib import Path
 
 import pytest
@@ -298,3 +299,18 @@ def test_invalid_yaml_frontmatter_keeps_word_keys_and_flags_nested_values():
 def test_number_from_id_must_be_the_whole_value():
     assert run("use-x.md", "---\nid: 8f14e45f-ceea\n---\n# Use X\n").number is None
     assert run("use-x.md", "---\nadr: 5\n---\n# Use X\n").number == 5
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "# a" + " " * 20000 + "x",
+        "- a" + " " * 20000 + "x",
+        "- a:" + " " * 20000 + "x · " + "a " * 5000,
+    ],
+)
+def test_extraction_is_linear_on_long_whitespace_runs(line):
+    start = time.perf_counter()
+    run("0001-a.md", f"# T\n\n{line}\n- Status: accepted\n- Date: 2020-01-01\n")
+    run("0002-a.md", f"{line}\n\n- Status: accepted\n- Date: 2020-01-01\n")
+    assert time.perf_counter() - start < 1.0
