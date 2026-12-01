@@ -226,3 +226,22 @@ def test_check_fix_does_not_half_write_a_completed_relation(initialized):
     assert ("status-mismatch", "docs/adr/0002-old.md") in {
         (f["code"], f["path"]) for f in result.json()["findings"]
     }
+
+
+def test_native_with_a_yaml_typo_is_an_error_not_foreign(initialized):
+    initialized.write(
+        "docs/adr/0002-x.md", "---\nstatus: accepted\ndate: 2020-01-01\ntags: [a\n---\n# X\n"
+    )
+    result = initialized.adr("check", "--json")
+    assert [(c, s) for c, s, p in codes(result) if p.endswith("0002-x.md")] == [
+        ("no-frontmatter", "error")
+    ]
+
+
+def test_native_with_a_bad_date_stays_bad_date(initialized):
+    initialized.write("docs/adr/0002-x.md", "---\nstatus: accepted\ndate: 2020-13-01\n---\n# X\n")
+    initialized.commit_all()
+    result = initialized.adr("check", "--json")
+    assert [(c, s) for c, s, p in codes(result) if p.endswith("0002-x.md")] == [
+        ("bad-date", "error")
+    ]

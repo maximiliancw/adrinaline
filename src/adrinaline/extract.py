@@ -87,15 +87,30 @@ class Extraction:
     amended_by: list[int] = field(default_factory=list)
 
 
+_STATUSES = "|".join(s.value for s in Status)
+_NATIVE_STATUS = re.compile(rf"status:[ \t]*([\"']?)(?:{_STATUSES})\1[ \t]*")
+
+
 def native_shaped(name: str, text: str) -> bool:
-    """A file `adr` would have written: `NNNN-slug.md` with valid frontmatter holding a native
-    `status` and a `date`. Its parse errors stand; it is never read as a foreign file."""
+    """A file `adr` would have written: `NNNN-slug.md` with frontmatter holding a native
+    `status` and a `date`. Its parse errors stand; it is never read as a foreign file. Frontmatter
+    that is not valid YAML or holds a bad date counts when its `---` block, read line by line, has
+    a `status:` line that is only a native status word and a `date:` line."""
     if not FILENAME_RE.match(name):
         return False
     try:
         meta, _ = split(text)
-    except FrontmatterError:
+    except FrontmatterMissing:
         return False
+    except FrontmatterError:
+        lines = text.splitlines()
+        end = next((i for i, line in enumerate(lines[1:], 1) if line == "---"), len(lines))
+        block = lines[1:end]
+        return (
+            end < len(lines)
+            and any(_NATIVE_STATUS.fullmatch(line) for line in block)
+            and any(line.startswith("date:") for line in block)
+        )
     status = meta.get("status")
     return isinstance(status, str) and status in {s.value for s in Status} and "date" in meta
 

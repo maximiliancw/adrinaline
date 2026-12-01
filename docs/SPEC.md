@@ -216,7 +216,9 @@ shows for a foreign file is what a conversion writes.
 - **Native:** the file parses as described above.
 - **Native-shaped:** the name matches `NNNN-slug.md` and the frontmatter is a valid YAML mapping
   with a `status` from the native set and a `date` key. Such a file is never read as foreign: its
-  parse error stands, so a typo in a native ADR is not masked as a foreign file.
+  parse error stands, so a typo in a native ADR is not masked as a foreign file. Frontmatter that
+  is not valid YAML or holds a bad date also counts when its `---` block has a line `status: <word>`
+  (the whole value, optionally quoted, a lowercase native status) and a line starting `date:`.
 - **Foreign:** any other `.md` candidate that does not parse natively and whose fields resolve
   (below). It is loaded as a normal ADR with `"format": "foreign"` (§12).
 - **Not an ADR:** no number can be found (below), or the file is not `.md`. Reported as

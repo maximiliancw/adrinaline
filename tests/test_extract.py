@@ -255,6 +255,17 @@ def test_stem_drops_the_number_prefix():
         ("0001-a.md", "---\nstatus: [accepted]\ndate: 2020-01-01\n---\n# A\n", False),
         ("adr-001-a.md", "---\nstatus: accepted\ndate: 2020-01-01\n---\n# A\n", False),
         ("0001-a.md", "# A\n", False),
+        ("0001-a.md", "---\nstatus: accepted\ndate: 2020-01-01\ntags: [a\n---\n# A\n", True),
+        ("0001-a.md", "---\nstatus: 'accepted'\ndate: 2020-13-01\n---\n# A\n", True),
+        ("0001-a.md", "---\nstatus: accepted\ndate: 2020-01-01\ntags: [a\n# A\n", False),
+        (
+            "0001-a.md",
+            "---\nstatus: superseded: [ADR-0064](./0064-x.md)\ndate: 2020-01-01\n---\n",
+            False,
+        ),
+        ("0001-a.md", "---\nstatus: Accepted\ndate: 2020-01-01\ntags: [a\n---\n# A\n", False),
+        ("0001-a.md", "---\nstatus: accepted\ntags: [a\n---\n# A\n", False),
+        ("adr-001-a.md", "---\nstatus: accepted\ndate: 2020-01-01\ntags: [a\n---\n# A\n", False),
     ],
 )
 def test_native_shaped(name, text, shaped):
