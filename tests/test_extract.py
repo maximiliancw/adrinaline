@@ -194,10 +194,11 @@ def test_unknown_status_is_a_problem_naming_the_line():
 
 def test_missing_fields_are_problems():
     x = run("0008-p.md", "nothing here\n")
-    assert len(x.problems) == 3  # title, status, date
-    assert any("title" in p for p in x.problems)
-    assert any("status" in p for p in x.problems)
-    assert any("date" in p for p in x.problems)
+    assert [p.split(" (")[0] for p in x.problems] == [
+        "no `# ` title heading",
+        "no status",
+        "no date",
+    ]
 
 
 def test_frontmatter_wins_and_a_disagreeing_line_is_a_conflict():
