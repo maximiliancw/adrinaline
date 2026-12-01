@@ -10,6 +10,11 @@ from pathlib import Path
 
 import pytest
 
+# Git exports GIT_DIR and friends to hooks (pre-push runs pytest); inherited, they point the
+# test repositories at the real one.
+for _key in [k for k in os.environ if k.startswith("GIT_")]:
+    del os.environ[_key]
+
 ENV = {k: v for k, v in os.environ.items() if k != "ADR_DIR"} | {
     "HOME": tempfile.mkdtemp(),  # keep the real ~/.claude out of agent detection
     "GIT_CONFIG_GLOBAL": os.devnull,
