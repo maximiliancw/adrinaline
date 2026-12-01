@@ -214,3 +214,15 @@ def test_init_force_keeps_a_committed_dateless_foreign_0001(initialized):
     before = path.read_bytes()
     assert error_code(initialized.adr("init", "--force", "--json")) == (3, "not-imported")
     assert path.read_bytes() == before
+
+
+def test_check_fix_does_not_half_write_a_completed_relation(initialized):
+    initialized.write_adr(2, "old")  # native, accepted, no superseded-by on disk
+    madr2(initialized, 3, "new", extra="* Supersedes: ADR-0002\n")
+    path = initialized.adr_dir / "0002-old.md"
+    before = path.read_bytes()
+    result = initialized.adr("check", "--fix", "--json")
+    assert path.read_bytes() == before
+    assert ("status-mismatch", "docs/adr/0002-old.md") in {
+        (f["code"], f["path"]) for f in result.json()["findings"]
+    }

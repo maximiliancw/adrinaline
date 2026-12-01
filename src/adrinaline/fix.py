@@ -63,7 +63,9 @@ def apply(s: AdrSet, loc: Location) -> list[Fix]:
                         f"{other.id} {inverse}: {other.relations[inverse]}",
                     )
     for adr in s.adrs:
-        if adr.native and adr.relations["superseded-by"] and adr.status is not Status.SUPERSEDED:
+        # only when the file itself declares it: a relation completed in memory from a foreign
+        # ADR is not on disk, and writing the status alone would leave the file inconsistent
+        if adr.native and adr.meta.get("superseded-by") and adr.status is not Status.SUPERSEDED:
             adr.status = Status.SUPERSEDED  # keeps `date`: the decision date stands
             adr.meta["status"] = Status.SUPERSEDED.value
             done(adr, "status-mismatch", f"{adr.id} status: superseded")
