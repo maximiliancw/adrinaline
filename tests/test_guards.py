@@ -16,6 +16,7 @@ def mutations(install_dir: Path) -> list[list[str]]:
         ["new", "C", "--supersedes", "2"],  # 0004
         ["unlink", "3", "depends-on", "2"],
         ["renumber", "4", "--to", "9"],
+        ["import", "--write"],
         ["new", "D", "--accepted"],  # 0010
         ["new", "E", "--accepted"],  # 0011
         ["supersede", "10", "--by", "11"],
@@ -45,6 +46,7 @@ READS = [
     ["trace", "1"],
     ["list", "--at", "HEAD"],
     ["skill"],
+    ["import"],
     ["prime"],
     ["prime", "--budget", "50"],
 ]

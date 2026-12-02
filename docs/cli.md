@@ -34,6 +34,7 @@ Human output is coloured on a terminal; it is plain when stdout is not a TTY, wh
 | `link REF RELATION REF` / `unlink …` | `RELATION` is `amends`, `depends-on` or `relates-to` | add a relation (first ADR only), or remove one (`relates-to` wherever it is stored) |
 | `graph [REF]` | `--relation R...`, `--depth N` (default: unlimited), `--reverse`, `--format text\|mermaid\|dot\|json`, `--rank` (a usage error with `mermaid` or `dot` unless `--json`) | render the ADR graph |
 | `renumber REF --to N` | | give an ADR a new number and update references |
+| `import` | `--write` performs the plan (default: dry run; a usage error with `--at`); exit 1 when something blocks | convert foreign ADRs to the native format |
 | `log REF` | | show the git history of an ADR |
 | `trace REF` | | list the commits whose `ADR:` trailer cites the ADR, newest first |
 | `for PATH…` | `--all` includes proposed ADRs | list the ADRs in force that govern each path |

@@ -1,7 +1,7 @@
 """`adr import`: convert every foreign ADR to the native format (SPEC §4, "Importing")."""
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +9,7 @@ from adrinaline import git, repo
 from adrinaline.check import run_checks
 from adrinaline.frontmatter import render
 from adrinaline.model import STORED_RELATIONS, Finding
+from adrinaline.output import Out
 
 
 @dataclass
@@ -99,3 +100,54 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
             if str(root / Path(path).parent) not in adr_dir
         ]
     return p
+
+
+def write(p: Plan) -> None:
+    """Write `p` (D3): natives first, then converted files in number order; old names last per
+    file. Every write is atomic, so a rerun after a crash converges."""
+    for path, text in p.writes.items():
+        repo.atomic_write(path, text)
+        old = next((f["from"] for f in p.files if f["to"] == path and f["from"] != path), None)
+        if old is not None:
+            old.unlink(missing_ok=True)
+
+
+def _rel(out: Out, path: str) -> str:
+    return out.rel(Path(path)) if Path(path).is_absolute() else path
+
+
+def as_json(p: Plan, out: Out, written: bool) -> dict:
+    rel = out.rel
+    return {
+        "ok": p.ok,
+        "written": written,
+        "files": [f | {"from": rel(f["from"]), "to": rel(f["to"])} for f in p.files],
+        "completed": [c | {"path": rel(c["path"])} for c in p.completed],
+        "links": [link | {"path": rel(link["path"])} for link in p.links],
+        "external_links": p.external_links,
+        "blockers": [asdict(b) | {"path": _rel(out, b.path)} for b in p.blockers],
+    }
+
+
+def as_text(p: Plan, out: Out, written: bool) -> str:
+    lines: list[str] = []
+    for f in p.files:
+        lines.append(f"{out.rel(f['from'])} -> {out.rel(f['to'])}")
+        for name, v in f["fields"].items():
+            src = v["source"]
+            note = f" ({src}{', inferred' if src == 'git' else ''})" if src else ""
+            lines.append(f"  {name}: {v['value']}{note}")
+        if f["title"]:
+            lines.append(f"  title: {f['title']['from']!r} -> {f['title']['to']!r}")
+        lines += [f"  removed line {r['line']}: {r['text']}" for r in f["removed"]]
+    lines += [f"completed: {out.rel(c['path'])} {c['relation']} {c['to']}" for c in p.completed]
+    lines += [f"link: {out.rel(k['path'])} {k['from']} -> {k['to']}" for k in p.links]
+    lines += [f"not rewritten: {e['path']}:{e['line']} {e['target']}" for e in p.external_links]
+    lines += [f"blocker: {_rel(out, b.path)}: {b.code}: {b.message}" for b in p.blockers]
+    if not p.ok:
+        lines.append(f"{len(p.blockers)} blockers")
+    elif written:
+        lines.append(f"imported {len(p.files)} ADRs")
+    else:
+        lines.append("run `adr import --write`" if p.files else "nothing to import")
+    return "\n".join(lines)

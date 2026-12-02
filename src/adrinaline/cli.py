@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-from adrinaline import __version__, drift, fix, git, prime, repo
+from adrinaline import __version__, drift, fix, git, importer, prime, repo
 from adrinaline.check import run_checks
 from adrinaline.frontmatter import FrontmatterError, flow, render, split
 from adrinaline.graph import (
@@ -676,6 +676,17 @@ def cmd_renumber(ctx: Ctx) -> None:
     ctx.out.result({"from": old, "to": ctx.out.rel(new_path), "updated": updated}, "\n".join(lines))
 
 
+def cmd_import(ctx: Ctx) -> int:
+    """Plan the import of every foreign ADR; `--write` performs it when nothing blocks
+    (design §4). Exit 1 when something blocks."""
+    p = importer.build(ctx.load(), ctx.loc.root)
+    written = bool(ctx.args.write and p.ok and (p.writes or p.removes))
+    if written:
+        importer.write(p)
+    ctx.out.result(importer.as_json(p, ctx.out, written), importer.as_text(p, ctx.out, written))
+    return 0 if p.ok else 1
+
+
 def cmd_skill(ctx: Ctx) -> None:
     if ctx.args.install:
         target = ctx.cwd / ctx.args.install
@@ -815,6 +826,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("ref")
     p.add_argument("--to", type=positive_int, required=True, metavar="N")
 
+    p = add("import", cmd_import, "convert foreign ADRs to the native format", reads_=True)
+    p.add_argument("--write", action="store_true", help="write the plan (default: dry run)")
+
     p = add("log", cmd_log, "show the git history of an ADR", reads_=True)
     p.add_argument("ref")
 
@@ -853,8 +867,8 @@ def main(
 
     Flag combinations rejected with a usage error (exit 2): `--at` on a command that does not read
     ADRs; `graph --rank` with `--format mermaid` or `dot`; `check --json` with `--format` other
-    than text; `check --fix` with `--at`; `new` without a title unless prompting is possible (a
-    terminal, no `--json`, no `-q`).
+    than text; `check --fix` or `import --write` with `--at`; `new` without a title unless
+    prompting is possible (a terminal, no `--json`, no `-q`).
     """
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -866,6 +880,8 @@ def main(
         parser.error("--format and --json are mutually exclusive")
     if args.func is cmd_check and args.fix and args.at is not None:
         parser.error("--fix cannot be combined with --at")
+    if args.func is cmd_import and args.write and args.at is not None:
+        parser.error("--write cannot be combined with --at")
     if args.func is cmd_new and args.title is None and not _prompting(args):
         parser.error("the following arguments are required: title")
     cwd = (cwd or Path.cwd()).resolve()
