@@ -461,3 +461,57 @@ def test_deprecated_superseded_by_is_a_full_replacement():
     )
     assert x.meta["status"] == "deprecated" and x.meta["superseded-by"] == [18]
     assert x.amended_by == []
+
+
+@pytest.mark.parametrize(
+    ("value", "numbers"),
+    [("²", None), ("9" * 5000, None), ("0", None), ("[3, 4,]", [3, 4]), ('"7"', None)],
+)
+def test_relation_values_that_are_not_plain_numbers_never_crash(value, numbers):
+    text = f"---\nstatus: accepted: yes\ndate: 2020-01-01\nsupersedes: {value}\n---\n# T\n"
+    assert run("0001-a.md", text).meta.get("supersedes") == numbers
+    text = f'---\nstatus: accepted\ndate: 2020-01-01\nsupersedes: "{value}"\n---\n# T\n'
+    run("0001-a.md", text)
+
+
+def test_invalid_yaml_frontmatter_keeps_keys_with_spaces():
+    x = run("0001-a.md", "---\ndecision makers: Ada, Grace\nstatus: accepted: yes\n---\n# T\n")
+    assert x.meta["decision-makers"] == ["Ada", "Grace"]
+
+
+def test_a_zero_number_in_the_name_is_still_dropped_from_the_stem():
+    assert run("0000-use-x.md", "---\nid: 7\n---\n# T\n").stem == "use-x"
+
+
+def test_a_superseded_status_line_is_a_full_supersession_whatever_wins():
+    x = run(
+        "0010-p.md",
+        "---\nstatus: accepted\ndate: 2020-01-01\n---\n# P\n\n- Status: Superseded by ADR-0018\n",
+    )
+    assert x.meta["superseded-by"] == [18] and x.amended_by == []
+
+
+def test_a_rule_row_outside_the_status_section_content_stays():
+    text = "# T\n\n## Status\n\nAccepted\n\n---\n\n## Context\n"
+    x = run("0001-a.md", text, {"0001-a.md": GIT_DAY})
+    assert x.converted == "# T\n\n## Status\n\n---\n\n## Context\n"
+
+
+def test_a_label_without_a_value_keeps_the_list_under_it():
+    text = "# T\n\nStatus: accepted\nDate: 2020-01-01\nDeciders:\n- Ada\n- Grace\n\n## Context\n"
+    assert run("0001-a.md", text).converted == "# T\n\nDeciders:\n- Ada\n- Grace\n\n## Context\n"
+
+
+def test_a_table_with_key_value_rows_leaves_no_orphan_rule():
+    text = "# T\n\n| Status | Accepted |\n|---|---|\n| Date | 2020-01-01 |\n\n## Context\n"
+    assert run("0001-a.md", text).converted == "# T\n\n## Context\n"
+
+
+@pytest.mark.parametrize("run_of", ["[", "[a](", "- ", " ", "0"])
+def test_conversion_is_linear_on_long_runs(run_of):
+    evil = run_of * 20000 + "x"
+    start = time.perf_counter()
+    run("0001-a.md", f"# T\n\n- Status: accepted {evil}\n- Date: 2020-01-01\n\n## Context\n")
+    table = f"# T\n\n| Field | Value |\n| {evil}\n| Status | Accepted |\n| Date | 2020-01-01 |\n"
+    run("0001-a.md", table)
+    assert time.perf_counter() - start < 1.0

@@ -52,17 +52,17 @@ _HANDLED = {"status", "date", "tags", "related", *MAKERS, *STORED_RELATIONS}
 _KEYWORD = re.compile(
     r"\b(" + "|".join(sorted(map(re.escape, KEYWORDS), key=len, reverse=True)) + r")\b", re.I
 )
-_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+_LINK = re.compile(r"\[[^\]]{0,300}\]\(([^)\s]{1,300})\)")  # bounded: `.sub` scans every `[`
 _ADR_N = re.compile(r"ADR[-_ ]?(\d+)\b", re.I)
-_PADDED = re.compile(r"0\d{3,}\b")
+_PADDED = re.compile(r"(?<!\w)0\d{3,}\b")  # the lookbehind keeps `.sub` from rescanning a digit run
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _PAIR = re.compile(r"([A-Za-z](?:[\w -]*\w)?)\s*:\s*(.*)")
 _FILLER = re.compile(r"(?:[\s,;:·|*_&—–-]|\band\b)+", re.I)
-_BY = re.compile(r"\s*by\b", re.I)
+_BY = re.compile(r"^\s*by\b", re.I)  # anchored: unanchored, `.sub` rescans each space run
 _QUOTE_ONLY = re.compile(r"\s*>[\s>]*")
-_TABLE_RULE = re.compile(r"\s*\|?[\s:|-]*-[\s:|-]*\|?\s*")
-_RAW_PAIR = re.compile(r"([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*)")
+_RULE_CELL = re.compile(r":?-+:?")
+_DIGITS = re.compile(r"[0-9]{1,9}")
 _MARKER = re.compile(r"^\s*(?:>\s?)*(?:[-*+]\s+)?")
 _HEADING = re.compile(r"(#{1,6})\s+(.*)")  # linear: the closing `#`s are stripped in Python
 _SEPARATOR = re.compile(r"(?<!\s)\s+[·|]\s+")  # the lookbehind keeps a space run from rescanning
@@ -193,17 +193,24 @@ def _pairs(line: str, whole: bool = False) -> list[tuple[str, str]]:
 def _raw_pairs(line: str) -> list[tuple[str, str]]:
     """The `key: value` pair of a frontmatter line that is not valid YAML, split at the first
     colon only, so the value stays whole (`title: A | B`, `status: superseded: [..](..)`)."""
-    match = _RAW_PAIR.fullmatch(line)
+    match = _PAIR.fullmatch(line)  # unstripped: an indented line belongs to a nested value
     return [(match[1].lower(), match[2].strip())] if match else []
 
 
 def _numbers(value: str, names: Mapping[str, int]) -> set[int]:
     """The ADRs a relation value names: `3` and `[3, 4]` as numbers, else by the reference
     rules of `_refs`."""
-    items = value.strip().strip("[]").split(",")
-    if all(item.strip().isdigit() for item in items):
-        return {int(item) for item in items}
+    items = [item.strip() for item in value.strip().strip("[]").split(",") if item.strip()]
+    if items and all(_DIGITS.fullmatch(item) for item in items):  # not `isdigit`: `²` passes it
+        return {n for item in items if (n := int(item))}  # 0 is the template, not an ADR
     return set(_refs(value, 0, names))
+
+
+def _table_rule(line: str) -> bool:
+    """A Markdown table's rule row (`|---|:--:|`). Cell by cell, so the check stays linear."""
+    return "|" in line and all(
+        _RULE_CELL.fullmatch(cell.strip()) for cell in line.strip().strip("|").split("|")
+    )
 
 
 def _metadata(line: str) -> bool:
@@ -239,6 +246,12 @@ def _refs(text: str, pos: int, names: Mapping[str, int]) -> list[int]:
             pos = padded.end()
         else:
             return found
+
+
+def _partial(value: str) -> bool:
+    """Whether a status value is neither superseded nor deprecated by its first word, so a
+    `superseded by N` in it replaces part of the ADR (SPEC §4)."""
+    return _status(value)[0] not in (Status.SUPERSEDED, Status.DEPRECATED)
 
 
 def _scan(
@@ -290,11 +303,14 @@ def _consumed(key: str, value: str, x: Extraction, names: Mapping[str, int]) -> 
             return False
     elif key and key not in KEYWORDS and key not in STORED_RELATIONS:
         return False
-    if isinstance(day := meta.get("date"), dt.date):  # unresolved, it may be a raw string
+    day = meta.get("date")  # unresolved, it may be a raw string
+    dated = isinstance(day, dt.date) and day.isoformat() in value
+    if dated:
         value = value.replace(day.isoformat(), " ")
     rest, found = _leftover(value, names)
     related = {n for name in STORED_RELATIONS for n in meta.get(name) or ()} | set(x.amended_by)
-    return not rest and found <= related
+    # a line of only separators (`---`) holds nothing the frontmatter has either
+    return not rest and found <= related and (bool(key) or dated or bool(found))
 
 
 def _convert(
@@ -315,8 +331,16 @@ def _convert(
     for n, line in header:
         i = n - start
         following = lines[i + 1] if i + 1 < len(lines) else ""
-        continued = following.strip() and following[:1].isspace()
         pairs = _pairs(line, whole=True)
+        # a continuation is indented, or an item under a label with no value (`Deciders:`)
+        continued = bool(following.strip()) and (
+            following[:1].isspace()
+            or (
+                not all(v for _, v in pairs)
+                and _METADATA_START.match(following) is not None
+                and not _pairs(following)
+            )
+        )
         if pairs and not continued and all(_consumed(k, v, x, names) for k, v in pairs):
             drop.add(i)
     content = [n for n in section[1:] if lines[n - start].strip()]
@@ -332,11 +356,11 @@ def _convert(
             continue
         rest = [j for j in block if j not in drop]
         quote_only = all(_QUOTE_ONLY.fullmatch(lines[j]) for j in rest)
-        table_head = (
+        table_head = (len(rest) == 1 and _table_rule(lines[rest[0]])) or (
             rest == block[:2]
             and len(rest) == 2
             and lines[rest[0]].lstrip().startswith("|")
-            and _TABLE_RULE.fullmatch(lines[rest[1]])
+            and _table_rule(lines[rest[1]])
         )
         if rest != block and (quote_only or table_head):
             drop.update(rest)
@@ -417,7 +441,7 @@ def extract(
 ) -> Extraction:
     """Read one foreign file (SPEC §4, "Foreign ADRs"). `dates` maps file names to the day git
     added them; it is called only when the file names no date. `names` maps the file names of
-    date-named files to their provisional numbers."""
+    date-named files to their numbers, provisional or their own, so links to them resolve."""
     names = names or {}
     front, raw, body, start = _split(text)
     h1 = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), "")
@@ -527,13 +551,13 @@ def extract(
                 relations[name].add(item)
             elif isinstance(item, str):
                 relations[name].update(_numbers(item, names))
-    partial = status not in (Status.SUPERSEDED, Status.DEPRECATED)
-    status_at = {n for n, key, _ in pairs if key == "status"} | {n for n, _ in status_lines[:1]}
+    status_at = {n: _partial(value) for n, key, value in pairs if key == "status"}
+    status_at.update((n, _partial(value)) for n, value in status_lines[:1])
     for value, _ in candidates:
-        _scan(value, relations, amended_by, names, partial)
+        _scan(value, relations, amended_by, names, _partial(value))
     for n, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
         if not line.lstrip().startswith("#"):
-            _scan(_plain(line), relations, amended_by, names, partial and n in status_at)
+            _scan(_plain(line), relations, amended_by, names, status_at.get(n, False))
 
     for key in (*MAKERS, "related"):
         meta.pop(key, None)

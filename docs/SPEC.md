@@ -336,12 +336,13 @@ so; do not cite them in commit trailers.
 **Body.** What `adr import` writes as the body: a metadata line of the header or a line of the
 `Status` section is removed when everything on it went into the frontmatter — its key is
 `status`, `date`, `decision-makers`/`deciders`, `tags` or a relation keyword, its value is the
-extracted value plus references, separators and Markdown emphasis, it is not continued on
-indented lines, and a table row has exactly two cells. A `Status` section left without content
+extracted value plus references, separators and Markdown emphasis (a line of separators alone,
+such as `---`, holds none), it is not continued on indented lines or by list items under a label
+with no value, and a table row has exactly two cells. A `Status` section left without content
 goes with its heading, a blockquote left with only `>` lines and a table left with only its
-header and rule go too, and the blank lines after a removal collapse when a blank line precedes
-it. The `# ` heading loses its number prefix. Nothing else changes; a line with anything more (a
-conflicting value, an aside, prose) stays verbatim.
+header and rule, or only its rule, go too, and the blank lines after a removal collapse when a
+blank line precedes it. The `# ` heading loses its number prefix. Nothing else changes; a line
+with anything more (a conflicting value, an aside, prose) stays verbatim.
 
 #### Read-only view
 

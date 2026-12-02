@@ -220,11 +220,15 @@ def parse_all(
     provisional = _provisional(
         taken, [path.name for path, _, _, x in pending if x and x.number is None]
     )
+    # links reach a date-named file by its name, whether its number is provisional or its own
+    linked = provisional | {
+        path.name: x.number for path, _, _, x in pending if x and x.number and date_of(path.name)
+    }
     for path, text, native, x in pending:
         name = path.name
-        if x is not None and provisional:
+        if x is not None and linked:
             # ponytail: foreign files are extracted twice when date-named files exist; cheap, pure
-            x = extract.extract(path, text, dates, provisional)
+            x = extract.extract(path, text, dates, linked)
         number = x.number if x is not None else number_of(name)
         if number is None:
             problems.append(

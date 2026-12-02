@@ -47,9 +47,7 @@ def stem_of(name: str) -> str:
     """The file stem without the number or date prefix the name carries (`adr-003-x.md` -> `x`,
     `20210101-x.md` -> `x`); other names keep their whole stem (`2fa-login.md`)."""
     stem = PurePosixPath(name).stem
-    match = (
-        _DATED.match(name) if date_of(name) else _NUMBERED.match(name) if number_of(name) else None
-    )
+    match = _DATED.match(name) if date_of(name) else _NUMBERED.match(name)
     return stem[match.end() :] if match else stem
 
 

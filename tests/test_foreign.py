@@ -380,3 +380,12 @@ def test_new_shifts_provisional_numbers_instead_of_colliding(initialized):
         (2, "Y"),
         (3, "B"),
     ]
+
+
+def test_links_reach_a_date_named_file_that_has_its_own_number(initialized):
+    initialized.write("docs/adr/20210101-b.md", "---\nid: 7\n---\n# B\n\n- Status: accepted\n")
+    initialized.write(
+        "docs/adr/20210301-c.md", "# C\n\n- Status: superseded by [b](20210101-b.md)\n"
+    )
+    c = initialized.adr("show", "8", "--json").json()
+    assert c["relations"]["superseded-by"] == [7]
