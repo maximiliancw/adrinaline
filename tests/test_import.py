@@ -158,3 +158,15 @@ def test_case_only_rename_keeps_the_file(initialized):
     assert initialized.adr("import", "--write").code == 0
     assert [p.name for p in initialized.adr_dir.glob("0003-*")] == ["0003-foo.md"]
     assert initialized.path_of(3).read_text().startswith("---\n")
+
+
+def test_import_supersedes_an_accepted_native(initialized):
+    madr2(initialized, 2, "y", status="Accepted\n* Supersedes: ADR-0001")
+    initialized.commit_all()
+    data = initialized.adr("import", "--write", "--json").json()
+    text = initialized.path_of(1).read_text()
+    assert "status: superseded" in text and "superseded-by: [2]" in text
+    assert {"relation": "status", "to": "superseded"} in [
+        {k: v for k, v in c.items() if k != "path"} for c in data["completed"]
+    ]
+    assert initialized.adr("check", "--strict").code == 0

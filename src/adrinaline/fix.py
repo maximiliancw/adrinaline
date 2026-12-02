@@ -56,7 +56,12 @@ def apply(s: AdrSet, loc: Location) -> list[Fix]:
                     and other.number != adr.number
                     and adr.number not in other.relations[inverse]
                 ):
-                    repo.set_relation(other, inverse, [*other.relations[inverse], adr.number])
+                    repo.set_relation(
+                        other,
+                        inverse,
+                        [*other.relations[inverse], adr.number],
+                        repo.provisional_numbers(s.adrs),
+                    )
                     done(
                         other,
                         "asymmetric-relation",

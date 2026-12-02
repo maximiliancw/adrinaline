@@ -384,11 +384,17 @@ def save(adr: Adr) -> None:
     atomic_write(adr.path, adr.text)
 
 
-def set_relation(adr: Adr, name: str, numbers: Iterable[int]) -> None:
+def provisional_numbers(adrs: Iterable[Adr]) -> set[int]:
+    return {a.number for a in adrs if a.provisional}
+
+
+def set_relation(adr: Adr, name: str, numbers: Iterable[int], skip: Iterable[int] = ()) -> None:
+    """Set a relation in memory; the stored list leaves out `skip`, the provisional numbers of
+    the set, because they shift until `adr import` (SPEC §4)."""
     values = sorted(set(numbers))
     adr.relations[name] = values
-    if values:
-        adr.meta[name] = flow(values)
+    if stored := [n for n in values if n not in set(skip)]:
+        adr.meta[name] = flow(stored)
     else:
         adr.meta.pop(name, None)
 
@@ -557,8 +563,9 @@ def supersede(graph: AdrGraph, old: Adr, new: Adr, *, force: bool, today: dt.dat
             requested=Status.SUPERSEDED.value,
         )
     check_acyclic(graph, "supersedes", new.number, old.number)
-    set_relation(new, "supersedes", [*new.relations["supersedes"], old.number])
-    set_relation(old, "superseded-by", [*old.relations["superseded-by"], new.number])
+    skip = provisional_numbers(graph.adrs)
+    set_relation(new, "supersedes", [*new.relations["supersedes"], old.number], skip)
+    set_relation(old, "superseded-by", [*old.relations["superseded-by"], new.number], skip)
     set_status(old, Status.SUPERSEDED, today)
     save(new)
     save(old)
@@ -576,18 +583,20 @@ def link(graph: AdrGraph, src: Adr, relation: str, dst: Adr) -> bool:
         return False
     if relation == "relates-to" and src.number in dst.relations["relates-to"]:
         return False
-    set_relation(src, relation, [*src.relations[relation], dst.number])
+    set_relation(
+        src, relation, [*src.relations[relation], dst.number], provisional_numbers(graph.adrs)
+    )
     save(src)
     return True
 
 
-def unlink(src: Adr, relation: str, dst: Adr) -> list[Adr]:
+def unlink(src: Adr, relation: str, dst: Adr, skip: Iterable[int] = ()) -> list[Adr]:
     pairs = [(src, dst), (dst, src)] if relation == "relates-to" else [(src, dst)]
     holders = [(h, t) for h, t in pairs if t.number in h.relations[relation]]
     writable(*(h for h, _ in holders))
     for holder, target in holders:
         set_relation(
-            holder, relation, [n for n in holder.relations[relation] if n != target.number]
+            holder, relation, [n for n in holder.relations[relation] if n != target.number], skip
         )
         save(holder)
     return [h for h, _ in holders]

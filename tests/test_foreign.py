@@ -415,3 +415,11 @@ def test_links_to_provisional_numbers_are_refused(initialized):
     result = initialized.adr("new", "X", "--amends", "2", "--json")
     assert error_code(result) == (3, "not-imported")
     assert not list(initialized.adr_dir.glob("0003-*.md"))
+
+
+def test_provisional_numbers_never_reach_disk(initialized):
+    initialized.write_adr(2, "y")
+    initialized.write("docs/adr/20210101-p.md", "# P\n\n- Status: superseded by [y](0002-y.md)\n")
+    assert initialized.adr("supersede", "1", "--by", "2").code == 0
+    assert "supersedes: [1]\n" in initialized.path_of(2).read_text()
+    assert initialized.adr("show", "2", "--json").json()["relations"]["supersedes"] == [1, 3]

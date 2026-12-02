@@ -381,7 +381,7 @@ def cmd_link(ctx: Ctx) -> None:
 def cmd_unlink(ctx: Ctx) -> None:
     adrs = ctx.load().adrs
     src, dst = repo.resolve(adrs, ctx.args.src), repo.resolve(adrs, ctx.args.dst)
-    changed = repo.unlink(src, ctx.args.relation, dst)
+    changed = repo.unlink(src, ctx.args.relation, dst, repo.provisional_numbers(adrs))
     text = "\n".join(f"updated {ctx.out.rel(a.path)}" for a in changed) or "no such link"
     ctx.out.result({"changed": [ctx.out.rel(a.path) for a in changed]}, text)
 
@@ -679,7 +679,7 @@ def cmd_renumber(ctx: Ctx) -> None:
 def cmd_import(ctx: Ctx) -> int:
     """Plan the import of every foreign ADR; `--write` performs it when nothing blocks
     (design §4). Exit 1 when something blocks."""
-    p = importer.build(ctx.load(), ctx.loc.root)
+    p = importer.build(ctx.load(), ctx.loc.root, today())
     written = bool(ctx.args.write and p.ok and (p.writes or p.removes))
     if written:
         importer.write(p)

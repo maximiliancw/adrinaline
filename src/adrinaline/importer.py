@@ -8,7 +8,7 @@ from typing import Any
 from adrinaline import git, repo
 from adrinaline.check import run_checks
 from adrinaline.frontmatter import render
-from adrinaline.model import STORED_RELATIONS, Finding
+from adrinaline.model import STORED_RELATIONS, Finding, Status
 from adrinaline.output import Out
 
 
@@ -47,7 +47,7 @@ def _holds(path: Path, text: str) -> bool:
         return False
 
 
-def build(s: repo.AdrSet, root: Path | None) -> Plan:
+def build(s: repo.AdrSet, root: Path | None, today: dt.date | None = None) -> Plan:
     """The import plan for the whole set: final texts, what changes and what blocks."""
     foreign = [a for a in s.adrs if not a.native]
     target = {a.path: a.path.with_name(f"{a.number:04d}-{a.slug}.md") for a in foreign}
@@ -69,6 +69,10 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
                         {"path": path, "relation": name, "to": n}
                         for n in sorted(set(adr.relations[name]) - stored)
                     ]
+        superseded = adr.status is Status.SUPERSEDED
+        if adr.native and touched and adr.relations["superseded-by"] and not superseded:
+            repo.set_status(adr, Status.SUPERSEDED, today or dt.date.today())  # as `supersede`
+            p.completed.append({"path": path, "relation": "status", "to": "superseded"})
         body = x.converted if x else adr.body
         body, found = repo.rewrite_links(body, renamed, old_name)
         p.links += [{"path": path, "from": o, "to": renamed[o]} for o in found]

@@ -318,7 +318,7 @@ foreign ADRs is kept once, on the lower-numbered ADR. Completion runs whenever e
 `supersedes`/`superseded-by` edge is foreign; between two native ADRs a missing side stays an
 `asymmetric-relation` finding. Completion changes only the relations a command sees, never the
 file or its frontmatter; a later rewrite of the same relation on a native ADR (`link`, `unlink`,
-`supersede`) writes the completed list.
+`supersede`) writes the completed list, less any provisional number.
 
 **Conflicts.** When two sources give different values, the first source in the order above wins
 and `check` reports `conflict` (warning) naming both. For `status` that is any two sources
@@ -383,10 +383,13 @@ with anything more (a conflicting value, an aside, prose) stays verbatim.
   a rerun converges. A second run changes nothing. `--write` with `--at` is a usage error
   (exit 2). Git stays read-only.
 - **Completion keys.** `completed` lists the keys added to native files only; a foreign file
-  carries its completion keys inside its converted text.
+  carries its completion keys inside its converted text. A native ADR that gains
+  `superseded-by` and is not yet superseded gets `status: superseded` and today's `date`, as
+  `adr supersede` sets them, listed as `{"path", "relation": "status", "to": "superseded"}`.
 - **Provisional numbers.** Until `adr import`, a command that would store a provisional number
   (a link or a new relation to a date-named ADR, or any write to one) fails with `not-imported`
-  (exit 3) and writes nothing. `list` marks the number `(provisional)` and `show`
+  (exit 3) and writes nothing; a relation list written for another reason leaves provisional
+  numbers out (they stay in memory). `list` marks the number `(provisional)` and `show`
   `(provisional number)`.
 
 ## 5. Locating the ADR directory
