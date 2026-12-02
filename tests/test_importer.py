@@ -60,3 +60,13 @@ def test_date_named_files_get_their_provisional_numbers():  # criterion 50, impo
     assert p.ok
     assert "superseded-by: [2]" in p.writes[D / "0003-c.md"]
     assert "supersedes: [3]" in p.writes[D / "0002-b.md"]
+
+
+def test_links_are_rewritten_by_whole_name_only():
+    t = "# {0}. X\n\n* Status: accepted\n* Date: 2020-01-01\n"
+    native = "---\nstatus: accepted\ndate: 2020-01-01\n---\n# N\n\nSee [a](13-x.md).\n"
+    p = plan(("3-x.md", t.format(3)), ("13-x.md", t.format(13)), ("0020-n.md", native))
+    assert "[a](0013-x.md)" in p.writes[D / "0020-n.md"]
+    assert [k for k in p.links if k["path"] == D / "0020-n.md"] == [
+        {"path": D / "0020-n.md", "from": "13-x.md", "to": "0013-x.md"}
+    ]

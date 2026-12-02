@@ -1,6 +1,7 @@
 """`adr import`: convert every foreign ADR to the native format (SPEC §4, "Importing")."""
 
 import datetime as dt
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,9 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
     foreign = [a for a in s.adrs if not a.native]
     target = {a.path: a.path.with_name(f"{a.number:04d}-{a.slug}.md") for a in foreign}
     renamed = {old.name: new.name for old, new in target.items() if old != new}
+    # a whole file name: longest first, not preceded by a file name character
+    names = "|".join(map(re.escape, sorted(renamed, key=len, reverse=True)))
+    old_name = re.compile(rf"(?<![\w.-])(?:{names})") if renamed else None
     p = Plan([], [], [], [], [f for f in s.problems if f.severity == "error"], {}, [])
     later: dict[Path, str] = {}
     for adr in s.adrs:  # sorted by number: natives land in `writes` first, foreign in `later`
@@ -55,10 +59,10 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
                         for n in sorted(set(adr.relations[name]) - stored)
                     ]
         body = x.converted if x else adr.body
-        for old, new in renamed.items():
-            if old in body:  # ponytail: substring match, as renumber does
-                body = body.replace(old, new)
-                p.links.append({"path": path, "from": old, "to": new})
+        if old_name:
+            found = sorted(set(old_name.findall(body)), key=list(renamed).index)
+            body = old_name.sub(lambda m: renamed[m[0]], body)
+            p.links += [{"path": path, "from": o, "to": renamed[o]} for o in found]
         text = render(adr.meta, body)
         if x is None:
             if text != adr.text:
@@ -95,21 +99,22 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
     if root:
         adr_dir = {str(old.parent) for old in target}
         p.external_links = [
-            {"path": path, "line": line, "target": next(o for o in renamed if o in text)}
+            {"path": path, "line": line, "target": m[0]}
             for path, line, text in git.grep(root, list(renamed))
             if str(root / Path(path).parent) not in adr_dir
+            and old_name
+            and (m := old_name.search(text))
         ]
     return p
 
 
 def write(p: Plan) -> None:
-    """Write `p` (D3): natives first, then converted files in number order; old names last per
-    file. Every write is atomic, so a rerun after a crash converges."""
+    """Write `p` (D3): natives first, then converted files in number order, then remove every
+    old name. Every write is atomic, so a rerun after a crash converges."""
     for path, text in p.writes.items():
         repo.atomic_write(path, text)
-        old = next((f["from"] for f in p.files if f["to"] == path and f["from"] != path), None)
-        if old is not None:
-            old.unlink(missing_ok=True)
+    for old in p.removes:
+        old.unlink(missing_ok=True)
 
 
 def _rel(out: Out, path: str) -> str:

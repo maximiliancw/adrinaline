@@ -1,5 +1,6 @@
 """`adr import` (design §4)."""
 
+import pytest
 from test_foreign import madr2
 
 from adrinaline import importer, repo
@@ -95,6 +96,27 @@ def test_rerun_after_a_crash_between_write_and_unlink_converges(initialized):  #
     assert sorted(x.name for x in initialized.adr_dir.glob("0003-*")) == ["0003-x.md"]
     assert not (initialized.adr_dir / "adr-003-x.md").exists()
     assert preview["ok"]
+
+
+def test_crash_before_any_unlink_leaves_every_target_written(initialized, monkeypatch):
+    madr2(initialized, 3, "x", name="adr-003-x.md")
+    madr2(initialized, 4, "y", extra="\nSee [x](adr-003-x.md).\n", name="adr-004-y.md")
+    p = importer.build(repo.load(repo.locate(initialized.root, {})), None)
+
+    def crash(*_a, **_k):
+        raise OSError("crash")
+
+    with monkeypatch.context() as m:
+        m.setattr(type(initialized.adr_dir), "unlink", crash)
+        with pytest.raises(OSError, match="crash"):
+            importer.write(p)
+    assert "(0003-x.md)" in (initialized.adr_dir / "0004-y.md").read_text(encoding="utf-8")
+    assert initialized.adr("import", "--write").code == 0
+    assert sorted(x.name for x in initialized.adr_dir.glob("*-[xy].md")) == [
+        "0003-x.md",
+        "0004-y.md",
+    ]
+    assert "(0003-x.md)" in (initialized.adr_dir / "0004-y.md").read_text(encoding="utf-8")
 
 
 def test_already_native_name_is_not_unlinked(initialized):  # focus 2

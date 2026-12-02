@@ -378,8 +378,8 @@ with anything more (a conflicting value, an aside, prose) stays verbatim.
 - **`--write`.** Performs the plan only when nothing blocks (all-or-nothing, idempotent). A
   rename target blocks when it holds other text; one already holding the converted text counts as
   written. Order: the native files first (completion keys, rewritten ADR-directory links to
-  renamed files), then each converted file in number order, written atomically (temp file and
-  `os.replace`) with its old name removed right after it. A crash leaves each file old or new, and
+  renamed files), then each converted file in number order, each written atomically (temp file
+  and `os.replace`), and only then every old name removed. A crash leaves each file old or new, and
   a rerun converges. A second run changes nothing. `--write` with `--at` is a usage error
   (exit 2). Git stays read-only.
 - **Completion keys.** `completed` lists the keys added to native files only; a foreign file
