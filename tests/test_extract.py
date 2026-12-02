@@ -515,3 +515,14 @@ def test_conversion_is_linear_on_long_runs(run_of):
     table = f"# T\n\n| Field | Value |\n| {evil}\n| Status | Accepted |\n| Date | 2020-01-01 |\n"
     run("0001-a.md", table)
     assert time.perf_counter() - start < 1.0
+
+
+def test_header_code_fence_is_neither_read_nor_removed():
+    text = (
+        "# 3. T\n\n```\nStatus: rejected\n# Not a title\n```\n\n"
+        "* Status: accepted\n* Date: 2020-01-01\n"
+    )
+    x = run("0003-t.md", text)
+    assert x.meta["status"] == "accepted" and x.title == "T"
+    assert "Status: rejected" in x.converted and "# Not a title" in x.converted
+    assert not x.conflicts

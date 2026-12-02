@@ -147,8 +147,14 @@ def _sections(
     status: list[tuple[int, str]] = []
     section: list[int] = []
     in_header, in_status, seen_status, seen_title = True, False, False, False
+    fenced = False
     for n, line in enumerate(body.splitlines(), start):
-        if heading := _HEADING.match(line):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            if in_status:
+                section.append(n)
+            continue
+        if not fenced and (heading := _HEADING.match(line)):
             is_status = (
                 heading[2].strip().rstrip("#").strip().rstrip(":").strip().lower() == "status"
             )
@@ -164,7 +170,7 @@ def _sections(
             section.append(n)
             if line.strip():
                 status.append((n, line.strip()))
-        elif in_header:
+        elif in_header and not fenced:
             header.append((n, line))
     return header, status, section
 
