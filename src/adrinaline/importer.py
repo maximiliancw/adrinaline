@@ -1,0 +1,101 @@
+"""`adr import`: convert every foreign ADR to the native format (SPEC §4, "Importing")."""
+
+import datetime as dt
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from adrinaline import git, repo
+from adrinaline.check import run_checks
+from adrinaline.frontmatter import render
+from adrinaline.model import STORED_RELATIONS, Finding
+
+
+@dataclass
+class Plan:
+    files: list[dict]
+    completed: list[dict]
+    links: list[dict]
+    external_links: list[dict]
+    blockers: list[Finding]
+    writes: dict[Path, str]
+    removes: list[Path]
+
+    @property
+    def ok(self) -> bool:
+        return not self.blockers
+
+
+def _value(v: Any) -> Any:
+    return v.isoformat() if isinstance(v, dt.date) else list(v) if isinstance(v, list) else v
+
+
+def _h1(body: str) -> str | None:
+    return next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), None)
+
+
+def build(s: repo.AdrSet, root: Path | None) -> Plan:
+    """The import plan for the whole set: final texts, what changes and what blocks."""
+    foreign = [a for a in s.adrs if not a.native]
+    target = {a.path: a.path.with_name(f"{a.number:04d}-{a.slug}.md") for a in foreign}
+    renamed = {old.name: new.name for old, new in target.items() if old != new}
+    p = Plan([], [], [], [], [f for f in s.problems if f.severity == "error"], {}, [])
+    later: dict[Path, str] = {}
+    for adr in s.adrs:  # sorted by number: natives land in `writes` first, foreign in `later`
+        x = s.extractions.get(adr.path)
+        path = target.get(adr.path, adr.path)
+        for name in STORED_RELATIONS:
+            stored = set(adr.meta.get(name, ()))
+            if set(adr.relations[name]) != stored:
+                repo.set_relation(adr, name, adr.relations[name])
+                if adr.native:
+                    p.completed += [
+                        {"path": path, "relation": name, "to": n}
+                        for n in sorted(set(adr.relations[name]) - stored)
+                    ]
+        body = x.converted if x else adr.body
+        for old, new in renamed.items():
+            if old in body:  # ponytail: substring match, as renumber does
+                body = body.replace(old, new)
+                p.links.append({"path": path, "from": old, "to": new})
+        text = render(adr.meta, body)
+        if x is None:
+            if text != adr.text:
+                p.writes[path] = text
+            continue
+        if path != adr.path and path.exists() and path.read_text(encoding="utf-8") != text:
+            p.blockers.append(Finding("exists", "error", str(path), f"{path.name} already exists"))
+        later[path] = text
+        if path != adr.path:
+            p.removes.append(adr.path)
+        p.files.append(
+            {
+                "from": adr.path,
+                "to": path,
+                "number": adr.number,
+                "fields": {
+                    k: {"value": _value(v), "source": x.sources.get(k)} for k, v in adr.meta.items()
+                },
+                "removed": [{"line": n, "text": t} for n, t in x.removed],
+                "title": {"from": a, "to": b} if (a := _h1(x.body)) != (b := _h1(body)) else None,
+            }
+        )
+    p.writes |= later
+    # the set as it will be on disk (D3: a target that already holds its text counts as written)
+    after = {a.path: a.text for a in s.adrs if a.native} | p.writes
+    for old in p.removes:
+        after.pop(old, None)
+    converted = repo.parse_all(after.items())
+    p.blockers += [f for f in run_checks(converted, template_exists=True) if f.severity == "error"]
+    if len(later) < len(foreign):  # two foreign files share a target name
+        p.blockers.append(
+            Finding("duplicate-number", "error", "", "two ADRs convert to one file name")
+        )
+    if root:
+        adr_dir = {str(old.parent) for old in target}
+        p.external_links = [
+            {"path": path, "line": line, "target": next(o for o in renamed if o in text)}
+            for path, line, text in git.grep(root, list(renamed))
+            if str(root / Path(path).parent) not in adr_dir
+        ]
+    return p
