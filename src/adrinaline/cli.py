@@ -88,7 +88,7 @@ def _confirm(label: str) -> bool:
 
 def list_line(adr: Adr, out: Out) -> str:
     line = f"{adr.id}  {out.status(adr.status, 10)}  {adr.date}  {adr.title}"
-    return line + "  (provisional)" if adr.provisional else line
+    return f"{line}  (provisional)" if adr.provisional else line
 
 
 def show_text(

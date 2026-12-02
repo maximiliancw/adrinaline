@@ -306,3 +306,11 @@ def test_parse_all_keeps_the_extraction_of_foreign_adrs():
         [(Path("d/0002-q.md"), "# 2. Q\n\n* Status: accepted\n* Date: 2020-01-01\n")]
     )
     assert s.extractions[Path("d/0002-q.md")].converted == "# Q\n"
+
+
+def test_rewrite_links_matches_whole_file_names_only():
+    body = "[a](13-x.md) [b](3-x.md)"
+    assert repo.rewrite_links(body, {"3-x.md": "0003-x.md"}) == (
+        "[a](13-x.md) [b](0003-x.md)",
+        ["3-x.md"],
+    )

@@ -593,6 +593,23 @@ def unlink(src: Adr, relation: str, dst: Adr) -> list[Adr]:
     return [h for h, _ in holders]
 
 
+def file_names(names: Iterable[str]) -> re.Pattern[str] | None:
+    """A pattern matching any of `names` as a whole file name: longest first, not preceded by a
+    file name character (`3-x.md` does not match inside `13-x.md`). None for no names."""
+    alternatives = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+    return re.compile(rf"(?<![\w.-])(?:{alternatives})") if alternatives else None
+
+
+def rewrite_links(body: str, renamed: Mapping[str, str]) -> tuple[str, list[str]]:
+    """`body` with every whole old file name in `renamed` replaced by its new name, and the old
+    names found, in `renamed` order."""
+    pattern = file_names(renamed)
+    if pattern is None:
+        return body, []
+    found = set(pattern.findall(body))
+    return pattern.sub(lambda m: renamed[m[0]], body), [o for o in renamed if o in found]
+
+
 def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
     """Rename `adr` to number `to`; return the new path and the other ADRs rewritten.
 
@@ -611,7 +628,7 @@ def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
     for other in s.adrs:
         if not other.native and (
             any(adr.number in other.meta.get(name, ()) for name in STORED_RELATIONS)
-            or old_name in other.text
+            or rewrite_links(other.text, {old_name: ""})[1]
         ):  # what the file declares: completed relations are in memory only
             raise AdrError(
                 "not-imported",
@@ -631,8 +648,9 @@ def renumber(s: AdrSet, adr: Adr, to: int) -> tuple[Path, list[Adr]]:
                 if adr.number in stored:  # in memory only and must not reach the disk
                     set_relation(other, name, [to if n == adr.number else n for n in stored])
                     touched = True
-        if old_name in other.body:
-            other.body = other.body.replace(old_name, new_path.name)
+        body, found = rewrite_links(other.body, {old_name: new_path.name})
+        if found:
+            other.body = body
             touched = True
         if touched and other is not adr:
             save(other)

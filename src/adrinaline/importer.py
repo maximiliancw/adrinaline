@@ -1,7 +1,6 @@
 """`adr import`: convert every foreign ADR to the native format (SPEC §4, "Importing")."""
 
 import datetime as dt
-import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -29,7 +28,7 @@ class Plan:
 
 
 def _value(v: Any) -> Any:
-    return v.isoformat() if isinstance(v, dt.date) else list(v) if isinstance(v, list) else v
+    return v.isoformat() if isinstance(v, dt.date) else v
 
 
 def _h1(body: str) -> str | None:
@@ -41,9 +40,7 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
     foreign = [a for a in s.adrs if not a.native]
     target = {a.path: a.path.with_name(f"{a.number:04d}-{a.slug}.md") for a in foreign}
     renamed = {old.name: new.name for old, new in target.items() if old != new}
-    # a whole file name: longest first, not preceded by a file name character
-    names = "|".join(map(re.escape, sorted(renamed, key=len, reverse=True)))
-    old_name = re.compile(rf"(?<![\w.-])(?:{names})") if renamed else None
+    old_name = repo.file_names(renamed)
     p = Plan([], [], [], [], [f for f in s.problems if f.severity == "error"], {}, [])
     later: dict[Path, str] = {}
     for adr in s.adrs:  # sorted by number: natives land in `writes` first, foreign in `later`
@@ -59,10 +56,8 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
                         for n in sorted(set(adr.relations[name]) - stored)
                     ]
         body = x.converted if x else adr.body
-        if old_name:
-            found = sorted(set(old_name.findall(body)), key=list(renamed).index)
-            body = old_name.sub(lambda m: renamed[m[0]], body)
-            p.links += [{"path": path, "from": o, "to": renamed[o]} for o in found]
+        body, found = repo.rewrite_links(body, renamed)
+        p.links += [{"path": path, "from": o, "to": renamed[o]} for o in found]
         text = render(adr.meta, body)
         if x is None:
             if text != adr.text:
@@ -70,6 +65,10 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
             continue
         if path != adr.path and path.exists() and path.read_text(encoding="utf-8") != text:
             p.blockers.append(Finding("exists", "error", str(path), f"{path.name} already exists"))
+        if path in later:
+            p.blockers.append(
+                Finding("duplicate-number", "error", str(path), f"two ADRs convert to {path.name}")
+            )
         later[path] = text
         if path != adr.path:
             p.removes.append(adr.path)
@@ -92,18 +91,12 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
         after.pop(old, None)
     converted = repo.parse_all(after.items())
     p.blockers += [f for f in run_checks(converted, template_exists=True) if f.severity == "error"]
-    if len(later) < len(foreign):  # two foreign files share a target name
-        p.blockers.append(
-            Finding("duplicate-number", "error", "", "two ADRs convert to one file name")
-        )
-    if root:
+    if root and old_name:
         adr_dir = {str(old.parent) for old in target}
         p.external_links = [
             {"path": path, "line": line, "target": m[0]}
             for path, line, text in git.grep(root, list(renamed))
-            if str(root / Path(path).parent) not in adr_dir
-            and old_name
-            and (m := old_name.search(text))
+            if str(root / Path(path).parent) not in adr_dir and (m := old_name.search(text))
         ]
     return p
 
