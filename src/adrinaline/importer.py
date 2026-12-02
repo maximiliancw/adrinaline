@@ -35,6 +35,18 @@ def _h1(body: str) -> str | None:
     return next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), None)
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    """Whether two names reach one file (a case-only rename on a case-insensitive file system)."""
+    return a.exists() and b.exists() and a.samefile(b)
+
+
+def _holds(path: Path, text: str) -> bool:
+    try:
+        return path.read_text(encoding="utf-8") == text
+    except UnicodeDecodeError:
+        return False
+
+
 def build(s: repo.AdrSet, root: Path | None) -> Plan:
     """The import plan for the whole set: final texts, what changes and what blocks."""
     foreign = [a for a in s.adrs if not a.native]
@@ -46,24 +58,31 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
     for adr in s.adrs:  # sorted by number: natives land in `writes` first, foreign in `later`
         x = s.extractions.get(adr.path)
         path = target.get(adr.path, adr.path)
+        touched = False
         for name in STORED_RELATIONS:
             stored = set(adr.meta.get(name, ()))
             if set(adr.relations[name]) != stored:
                 repo.set_relation(adr, name, adr.relations[name])
+                touched = True
                 if adr.native:
                     p.completed += [
                         {"path": path, "relation": name, "to": n}
                         for n in sorted(set(adr.relations[name]) - stored)
                     ]
         body = x.converted if x else adr.body
-        body, found = repo.rewrite_links(body, renamed)
+        body, found = repo.rewrite_links(body, renamed, old_name)
         p.links += [{"path": path, "from": o, "to": renamed[o]} for o in found]
         text = render(adr.meta, body)
         if x is None:
-            if text != adr.text:
+            if touched or found:  # a native file is rewritten only for what the import adds
                 p.writes[path] = text
             continue
-        if path != adr.path and path.exists() and path.read_text(encoding="utf-8") != text:
+        if (
+            path != adr.path
+            and path.exists()
+            and not _same_file(path, adr.path)
+            and not _holds(path, text)
+        ):
             p.blockers.append(Finding("exists", "error", str(path), f"{path.name} already exists"))
         if path in later:
             p.blockers.append(
@@ -92,11 +111,12 @@ def build(s: repo.AdrSet, root: Path | None) -> Plan:
     converted = repo.parse_all(after.items())
     p.blockers += [f for f in run_checks(converted, template_exists=True) if f.severity == "error"]
     if root and old_name:
-        adr_dir = {str(old.parent) for old in target}
+        # ADR files are rewritten or converted; a README or index beside them is not
+        adr_files = {str(a.path) for a in s.adrs}
         p.external_links = [
             {"path": path, "line": line, "target": m[0]}
             for path, line, text in git.grep(root, list(renamed))
-            if str(root / Path(path).parent) not in adr_dir and (m := old_name.search(text))
+            if str(root / path) not in adr_files and (m := old_name.search(text))
         ]
     return p
 
@@ -106,8 +126,12 @@ def write(p: Plan) -> None:
     old name. Every write is atomic, so a rerun after a crash converges."""
     for path, text in p.writes.items():
         repo.atomic_write(path, text)
+    new = {f["from"]: f["to"] for f in p.files}
     for old in p.removes:
-        old.unlink(missing_ok=True)
+        if _same_file(old, new[old]):  # one file, two names: rename it, never unlink it
+            old.rename(new[old])
+        else:
+            old.unlink(missing_ok=True)
 
 
 def _rel(out: Out, path: str) -> str:
@@ -141,7 +165,10 @@ def as_text(p: Plan, out: Out, written: bool) -> str:
     lines += [f"completed: {out.rel(c['path'])} {c['relation']} {c['to']}" for c in p.completed]
     lines += [f"link: {out.rel(k['path'])} {k['from']} -> {k['to']}" for k in p.links]
     lines += [f"not rewritten: {e['path']}:{e['line']} {e['target']}" for e in p.external_links]
-    lines += [f"blocker: {_rel(out, b.path)}: {b.code}: {b.message}" for b in p.blockers]
+    lines += [
+        f"blocker: {_rel(out, b.path)}{': ' if b.path else ''}{b.code}: {b.message}"
+        for b in p.blockers
+    ]
     if not p.ok:
         lines.append(f"{len(p.blockers)} blockers")
     elif written:

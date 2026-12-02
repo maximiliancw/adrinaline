@@ -65,6 +65,7 @@ _RULE_CELL = re.compile(r":?-+:?")
 _DIGITS = re.compile(r"[0-9]{1,9}")
 _MARKER = re.compile(r"^\s*(?:>\s?)*(?:[-*+]\s+)?")
 _HEADING = re.compile(r"(#{1,6})\s+(.*)")  # linear: the closing `#`s are stripped in Python
+_FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 _SEPARATOR = re.compile(r"(?<!\s)\s+[·|]\s+")  # the lookbehind keeps a space run from rescanning
 _TITLE_PREFIX = re.compile(r"^(?:ADR[-_ ]?\d*|\d+)\s*[:.—–-]\s+", re.I)
 _ID = re.compile(r"(?:ADR[-_ ]?)?(\d+)", re.I)
@@ -147,14 +148,19 @@ def _sections(
     status: list[tuple[int, str]] = []
     section: list[int] = []
     in_header, in_status, seen_status, seen_title = True, False, False, False
-    fenced = False
+    fence = ""  # the run of backticks or tildes that opened the code block we are in
     for n, line in enumerate(body.splitlines(), start):
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
+        if (edge := _FENCE.match(line)) and (
+            # an opening fence (a backtick fence has no backtick in its info string), or the
+            # closing one: the same character, at least as long, nothing after it
+            (not fence and not (edge[1][0] == "`" and "`" in edge[2]))
+            or (edge[1][0] == fence[:1] and len(edge[1]) >= len(fence) and not edge[2].strip())
+        ):
+            fence = "" if fence else edge[1]
             if in_status:
                 section.append(n)
             continue
-        if not fenced and (heading := _HEADING.match(line)):
+        if not fence and (heading := _HEADING.match(line)):
             is_status = (
                 heading[2].strip().rstrip("#").strip().rstrip(":").strip().lower() == "status"
             )
@@ -170,7 +176,7 @@ def _sections(
             section.append(n)
             if line.strip():
                 status.append((n, line.strip()))
-        elif in_header and not fenced:
+        elif in_header and not fence:
             header.append((n, line))
     return header, status, section
 

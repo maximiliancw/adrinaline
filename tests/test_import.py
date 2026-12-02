@@ -127,3 +127,34 @@ def test_already_native_name_is_not_unlinked(initialized):  # focus 2
 
 def test_write_with_at_is_a_usage_error(initialized):  # focus 5
     assert initialized.adr("import", "--write", "--at", "HEAD").code == 2
+
+
+def test_native_files_stay_byte_identical_when_there_is_nothing_to_import(initialized):
+    path = initialized.write(
+        "docs/adr/0002-n.md", "---\nstatus: accepted\ndate: 2020-01-01\ntags:\n- a\n---\n# N\n"
+    )
+    before = path.read_bytes()
+    assert initialized.adr("import", "--write").out.strip() == "nothing to import"
+    assert path.read_bytes() == before
+
+
+def test_links_in_a_readme_beside_the_adrs_are_listed(initialized):
+    madr2(initialized, 3, "x", name="adr-003-x.md")
+    initialized.write("docs/adr/README.md", "- [x](adr-003-x.md)\n")
+    initialized.commit_all()
+    data = initialized.adr("import", "--json").json()
+    assert data["external_links"] == [
+        {"path": "docs/adr/README.md", "line": 1, "target": "adr-003-x.md"}
+    ]
+
+
+def test_case_only_rename_keeps_the_file(initialized):
+    probe = initialized.write("docs/adr/Probe.md", "")
+    case_blind = (initialized.adr_dir / "probe.md").exists()
+    probe.unlink()
+    if not case_blind:
+        pytest.skip("case-sensitive file system")
+    madr2(initialized, 3, "Foo")  # 0003-Foo.md: its slug is not lower case
+    assert initialized.adr("import", "--write").code == 0
+    assert [p.name for p in initialized.adr_dir.glob("0003-*")] == ["0003-foo.md"]
+    assert initialized.path_of(3).read_text().startswith("---\n")

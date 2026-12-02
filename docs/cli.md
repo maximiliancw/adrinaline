@@ -51,7 +51,7 @@ Read commands (`--at` allowed): `show`, `list`, `index`, `graph`, `log`,
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | `check` found problems |
+| 1 | `check` found problems, or `import` is blocked |
 | 2 | usage error |
 | 3 | domain error, reported as `{"error": {"code": …}}` with `--json` |
 

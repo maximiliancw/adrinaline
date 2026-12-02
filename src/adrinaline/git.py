@@ -283,10 +283,13 @@ def grep(root: Path, needles: list[str]) -> list[tuple[str, int, str]]:
     """Tracked lines holding any of `needles` (fixed strings): (path, line, text)."""
     if not needles:
         return []
-    args = ["grep", "-n", "-I", "--full-name", "-F", *(a for n in needles for a in ("-e", n))]
+    # -z: NUL after the path and the line number, so a `:` in a path cannot shift the fields
+    args = ["grep", "-n", "-z", "-I", "--full-name", "-F", *(a for n in needles for a in ("-e", n))]
     out = run(args, root) or ""  # exit 1 (no match) also gives None
     found = []
-    for row in out.splitlines():
-        path, line, text = row.split(":", 2)
+    for row in filter(
+        None, out.split("\n")
+    ):  # not splitlines: a matched line may hold \f or U+2028
+        path, line, text = row.split("\0", 2)
         found.append((path, int(line), text))
     return found

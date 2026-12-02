@@ -600,10 +600,12 @@ def file_names(names: Iterable[str]) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![\w.-])(?:{alternatives})") if alternatives else None
 
 
-def rewrite_links(body: str, renamed: Mapping[str, str]) -> tuple[str, list[str]]:
+def rewrite_links(
+    body: str, renamed: Mapping[str, str], pattern: re.Pattern[str] | None = None
+) -> tuple[str, list[str]]:
     """`body` with every whole old file name in `renamed` replaced by its new name, and the old
-    names found, in `renamed` order."""
-    pattern = file_names(renamed)
+    names found, in `renamed` order. `pattern` is `file_names(renamed)`, when the caller has it."""
+    pattern = pattern or file_names(renamed)
     if pattern is None:
         return body, []
     found = set(pattern.findall(body))

@@ -70,3 +70,10 @@ def test_links_are_rewritten_by_whole_name_only():
     assert [k for k in p.links if k["path"] == D / "0020-n.md"] == [
         {"path": D / "0020-n.md", "from": "13-x.md", "to": "0013-x.md"}
     ]
+
+
+def test_a_native_file_with_nothing_to_add_is_not_rewritten():
+    block_style = "---\nstatus: accepted\ndate: 2020-01-01\ntags:\n- a\n---\n# N\n"  # not ruamel's
+    foreign = "# 3. X\n\n* Status: accepted\n* Date: 2020-01-01\n"
+    for files in ([("0001-n.md", block_style)], [("0001-n.md", block_style), ("3-x.md", foreign)]):
+        assert D / "0001-n.md" not in plan(*files).writes

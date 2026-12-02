@@ -862,8 +862,9 @@ def main(
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> int:
-    """Parse `argv`, run the command and return its exit code: 0, 1 (`check` findings) or 3 (domain
-    error, reported by `output.error`). `cwd` and `env` default to the process's, for tests.
+    """Parse `argv`, run the command and return its exit code: 0, 1 (`check` findings or `import`
+    blockers) or 3 (domain error, reported by `output.error`). `cwd` and `env` default to the
+    process's, for tests.
 
     Flag combinations rejected with a usage error (exit 2): `--at` on a command that does not read
     ADRs; `graph --rank` with `--format mermaid` or `dot`; `check --json` with `--format` other

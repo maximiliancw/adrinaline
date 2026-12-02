@@ -230,3 +230,9 @@ def test_grep_finds_tracked_lines(ws):
     ws.commit_all()
     assert git.grep(ws.root, ["adr-003-x.md"]) == [("README.md", 1, "see adr-003-x.md")]
     assert git.grep(ws.root, []) == []
+
+
+def test_grep_survives_a_colon_in_the_path_and_a_form_feed_in_the_line(ws):
+    ws.write("a:b.txt", "x adr-003-x.md\x0c y: z\n")
+    ws.commit_all()
+    assert git.grep(ws.root, ["adr-003-x.md"]) == [("a:b.txt", 1, "x adr-003-x.md\x0c y: z")]

@@ -526,3 +526,20 @@ def test_header_code_fence_is_neither_read_nor_removed():
     assert x.meta["status"] == "accepted" and x.title == "T"
     assert "Status: rejected" in x.converted and "# Not a title" in x.converted
     assert not x.conflicts
+
+
+@pytest.mark.parametrize(
+    "fence",
+    [
+        "````markdown\n```\n## Status\n\nRejected\n```\n````\n",  # a longer fence holds one
+        "```\n~~~\n## Status\n\nRejected\n~~~\n```\n",  # the other character does not close it
+        "```sql SELECT 1```\n",  # a backtick in the info string: not a fence at all
+    ],
+)
+def test_code_fences_follow_the_markdown_rules(fence):
+    x = run("0003-t.md", f"# 3. T\n\n{fence}\n* Status: accepted\n* Date: 2020-01-01\n")
+    assert x.meta["status"] == "accepted" and not x.problems and not x.conflicts
+    assert x.removed == [
+        (len(fence.splitlines()) + 4, "* Status: accepted"),
+        (len(fence.splitlines()) + 5, "* Date: 2020-01-01"),
+    ]
