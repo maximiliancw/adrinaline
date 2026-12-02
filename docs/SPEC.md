@@ -238,7 +238,9 @@ One pure extractor (`extract.py`) reads each field from the first source that ha
 **Sources**, in this order:
 
 1. Frontmatter: a leading `---` block. If it is not valid YAML or not a mapping, its lines are
-   read as metadata lines (source 2) instead; it is never fatal. In such a block a key with an
+   read as metadata lines (source 2) instead, each line split at its first colon, so values stay
+   whole (`title: A | B`); relation keys there take numbers (`3`, `[3, 4]`) or references. It is
+   never fatal. In such a block a key with an
    empty value followed by indented or list lines holds a nested value the extractor cannot read:
    the file is broken (fix the YAML by hand). Other keys of the block are kept as they are.
 2. Metadata lines in the header: the body from its start up to the first heading that is neither
@@ -255,7 +257,7 @@ Keys are matched case-insensitively.
 | Field | Native key | Rule |
 |---|---|---|
 | number | (filename) | Filename `^(?:adr[-_]?)?(\d+)[-_.]`, case-insensitive, unless the name starts with a valid `YYYYMMDD` or `YYYY-MM-DD` date. Else an `id` or `adr` key (frontmatter or metadata line) whose whole value is a number (`ADR-0009`, `5`), else `ADR-N` at the start of the `# ` heading. Else, or when the number is 0 (`0000-template.md`), not an ADR. |
-| slug | (filename) | Filename stem without the number prefix (`adr-003-`, `0002-`), slugified (§4); if empty, the slugified title. |
+| slug | (filename) | Filename stem without the number or date prefix the name carries (`adr-003-`, `0002-`, `20210101-`; `2fa-login.md` keeps its whole stem), slugified (§4); if empty, the slugified title. |
 | title | H1 | First `# ` heading without a leading number prefix: `42. `, `0004: `, `ADR-003: `, `ADR-0010 — `, `ADR 7 - `, `ADR: ` (separators `.`, `:`, `—`, `–`, `-`). |
 | status | `status` | First word of the value, case-folded, through the synonym table. Anything else is unresolved. |
 | date | `date` | `date` key, else the first ISO date in the status value (`Accepted · 2026-09-14`), else the git add date (below), source `git`. |
@@ -280,7 +282,9 @@ Every other frontmatter key (`id`, `title`, `adr`, `tickets`, `author`, …) is 
 `git log --diff-filter=A --name-only` call over the ADR directory (with `--at REV`, starting at
 REV) gives the date each file was added; the oldest add wins. Outside git, or for an uncommitted
 file, the date stays unresolved and the file is broken ("Broken" above: `no-frontmatter` for a
-file without frontmatter, `missing-field` otherwise).
+file without frontmatter, `missing-field` otherwise). In a shallow clone
+(`git rev-parse --is-shallow-repository`) no git dates are read, since the boundary commit would
+date every file.
 
 **Relations** are read only from metadata, never from body prose: a status value, frontmatter
 relation keys (integers, lists of integers, or strings parsed with the reference rules), and
@@ -303,6 +307,9 @@ A status value can carry a relation (`Superseded by ADR-0018`, `accepted; amende
 is read for both. A reference is a Markdown link whose target is a file in the ADR directory
 (that file's number), `ADR-N` / `ADR N` / `ADR_N`, or a zero-padded number of at least four
 digits (`0008`). Anything else (links outside the directory, bare short numbers) is ignored.
+In a status value whose first word is neither a superseded nor a deprecated synonym, `superseded by N` means N
+replaces part of this ADR (`Accepted — its registry choice is superseded by ADR 0018`): it reads
+as `amended by N` and the ADR keeps its status.
 
 **Completion.** After every file is read, relation sides that a foreign ADR states only once are
 added in memory: a `supersedes` gets its `superseded-by` on the target and vice versa; an

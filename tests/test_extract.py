@@ -241,9 +241,20 @@ def test_title_prefixes(heading, title):
     assert run("0001-a.md", f"# {heading}\n").title == title
 
 
-def test_stem_drops_the_number_prefix():
-    assert run("adr-003-use-a-port.md", "# X\n").stem == "use-a-port"
-    assert run("0042-prebuilt-store.md", "# X\n").stem == "prebuilt-store"
+@pytest.mark.parametrize(
+    ("name", "stem"),
+    [
+        ("adr-003-use-a-port.md", "use-a-port"),
+        ("0042-prebuilt-store.md", "prebuilt-store"),
+        ("2fa-login.md", "2fa-login"),
+        ("20210101-use-x.md", "use-x"),
+        ("2021-03-01-use-x.md", "use-x"),
+        ("0042.md", ""),
+        ("ADR_3.md", ""),
+    ],
+)
+def test_stem_drops_only_the_number_or_date_prefix(name, stem):
+    assert run(name, "# X\n").stem == stem
 
 
 @pytest.mark.parametrize(
@@ -326,3 +337,32 @@ def test_extraction_is_linear_on_long_whitespace_runs(line):
     run("0001-a.md", f"# T\n\n{line}\n- Status: accepted\n- Date: 2020-01-01\n")
     run("0002-a.md", f"{line}\n\n- Status: accepted\n- Date: 2020-01-01\n")
     assert time.perf_counter() - start < 1.0
+
+
+def test_invalid_yaml_frontmatter_values_stay_whole():
+    text = (
+        "---\nstatus: accepted: yes\ndate: 2020-01-01\ntitle: A | B · C\n"
+        "supersedes: [3, 4]\nrelated: 5\n---\n# T\n"
+    )
+    x = run("0015-p.md", text)
+    assert x.meta["status"] == "accepted"
+    assert x.meta["title"] == "A | B · C"
+    assert x.meta["supersedes"] == [3, 4] and x.meta["relates-to"] == [5]
+
+
+def test_partial_supersession_in_an_accepted_status_is_an_amendment():
+    x = run(
+        "0010-p.md",
+        "# P\n\n- Status: Accepted — its registry choice is superseded by ADR 0018\n"
+        "- Date: 2020-01-01\n",
+    )
+    assert x.meta["status"] == "accepted" and "superseded-by" not in x.meta
+    assert x.amended_by == [18]
+
+
+def test_deprecated_superseded_by_is_a_full_replacement():
+    x = run(
+        "0010-p.md", "# P\n\n- Status: Deprecated, superseded by ADR 0018\n- Date: 2020-01-01\n"
+    )
+    assert x.meta["status"] == "deprecated" and x.meta["superseded-by"] == [18]
+    assert x.amended_by == []

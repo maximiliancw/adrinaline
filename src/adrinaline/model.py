@@ -23,20 +23,34 @@ _NUMBERED = re.compile(r"^(?:adr[-_]?)?(\d+)[-_.]", re.I)
 _DATED = re.compile(r"^([1-9]\d{3})-?(\d{2})-?(\d{2})[-_.]")
 
 
+def date_of(name: str) -> dt.date | None:
+    """The date a `YYYYMMDD-` or `YYYY-MM-DD-` file name starts with, if it is a valid date."""
+    if dated := _DATED.match(name):
+        try:
+            return dt.date(*map(int, dated.groups()))
+        except ValueError:
+            return None
+    return None
+
+
 def number_of(name: str) -> int | None:
     """The ADR number a file name carries (`0042-x.md`, `42-x.md`, `adr-003-x.md`, `ADR_3.md`),
     or None: not a `.md` file, number 0 (a template), or a `YYYYMMDD` (log4brains) or
     `YYYY-MM-DD` date."""
     match = _NUMBERED.match(name)
-    if not match or not name.endswith(".md") or int(match[1]) == 0:
+    if not match or not name.endswith(".md") or int(match[1]) == 0 or date_of(name):
         return None
-    if dated := _DATED.match(name):
-        try:
-            dt.date(*map(int, dated.groups()))
-            return None
-        except ValueError:
-            pass
     return int(match[1])
+
+
+def stem_of(name: str) -> str:
+    """The file stem without the number or date prefix the name carries (`adr-003-x.md` -> `x`,
+    `20210101-x.md` -> `x`); other names keep their whole stem (`2fa-login.md`)."""
+    stem = PurePosixPath(name).stem
+    match = (
+        _DATED.match(name) if date_of(name) else _NUMBERED.match(name) if number_of(name) else None
+    )
+    return stem[match.end() :] if match else stem
 
 
 class Status(StrEnum):

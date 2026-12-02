@@ -14,7 +14,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap
 
 from adrinaline.frontmatter import FrontmatterError, FrontmatterMissing, flow, split
-from adrinaline.model import FILENAME_RE, STORED_RELATIONS, Status, number_of
+from adrinaline.model import FILENAME_RE, STORED_RELATIONS, Status, number_of, stem_of
 
 SYNONYMS = {
     word: status
@@ -58,13 +58,13 @@ _PADDED = re.compile(r"0\d{3,}\b")
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _PAIR = re.compile(r"([A-Za-z](?:[\w -]*\w)?)\s*:\s*(.*)")
+_RAW_PAIR = re.compile(r"([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*)")
 _MARKER = re.compile(r"^\s*(?:>\s?)*(?:[-*+]\s+)?")
 _HEADING = re.compile(r"(#{1,6})\s+(.*)")  # linear: the closing `#`s are stripped in Python
 _SEPARATOR = re.compile(r"(?<!\s)\s+[·|]\s+")  # the lookbehind keeps a space run from rescanning
 _TITLE_PREFIX = re.compile(r"^(?:ADR[-_ ]?\d*|\d+)\s*[:.—–-]\s+", re.I)
 _ID = re.compile(r"(?:ADR[-_ ]?)?(\d+)", re.I)
 _H1_NUMBER = re.compile(r"^ADR[-_ ]?(\d+)", re.I)
-_STEM_NUMBER = re.compile(r"^(?:adr[-_]?)?\d+[-_.]?", re.I)
 _TABLE_KEY = re.compile(r"[A-Za-z][A-Za-z -]*:?")
 _METADATA_START = re.compile(r"\s*(?:>|[-*+]\s|\|)")
 _WORD = re.compile(r"[A-Za-z]+")
@@ -173,6 +173,22 @@ def _pairs(line: str) -> list[tuple[str, str]]:
     ]
 
 
+def _raw_pairs(line: str) -> list[tuple[str, str]]:
+    """The `key: value` pair of a frontmatter line that is not valid YAML, split at the first
+    colon only, so the value stays whole (`title: A | B`, `status: superseded: [..](..)`)."""
+    match = _RAW_PAIR.fullmatch(line)
+    return [(match[1].lower(), match[2].strip())] if match else []
+
+
+def _numbers(value: str) -> set[int]:
+    """The ADRs a relation value names: `3` and `[3, 4]` as numbers, else by the reference
+    rules of `_refs`."""
+    items = value.strip().strip("[]").split(",")
+    if all(item.strip().isdigit() for item in items):
+        return {int(item) for item in items}
+    return set(_refs(value, 0))
+
+
 def _metadata(line: str) -> bool:
     """A header line shaped like metadata: a list item, blockquote or table row, or `Key: value`."""
     return bool(_METADATA_START.match(line) or _pairs(line))
@@ -201,9 +217,18 @@ def _refs(text: str, pos: int) -> list[int]:
             return found
 
 
-def _scan(text: str, relations: dict[str, set[int]], amended_by: set[int]) -> None:
+def _scan(
+    text: str,
+    relations: dict[str, set[int]],
+    amended_by: set[int],
+    partial: bool = False,
+) -> None:
+    """Read relation keywords and their references. With `partial` (a status value that is
+    neither deprecated nor superseded), `superseded by N` means N replaces part of this ADR: N
+    amends it."""
     for match in _KEYWORD.finditer(text):
         name, inverse = KEYWORDS[match[1].lower()]
+        inverse = inverse or (partial and name == "superseded-by")
         (amended_by if inverse else relations[name]).update(_refs(text, match.end()))
 
 
@@ -257,13 +282,13 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     front, raw, body, start = _split(text)
     h1 = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), "")
     header, status_lines = _sections(body, start)
-    lines = raw + header
-    pairs = [(n, key, value) for n, line in lines for key, value in _pairs(line)]
+    raw_pairs = [(n, key, value) for n, line in raw for key, value in _raw_pairs(line)]
+    pairs = raw_pairs + [(n, key, value) for n, line in header for key, value in _pairs(line)]
     meta = front
     problems: list[str] = []
     if raw:  # keep the other keys of a frontmatter block that is not valid YAML
         for i, (_, line) in enumerate(raw):
-            for key, value in _pairs(line):
+            for key, value in _raw_pairs(line):
                 nested = not value and any(
                     following[1][:1].isspace() or following[1].startswith("- ")
                     for following in raw[i + 1 : i + 2]
@@ -277,7 +302,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
                     meta[key] = value.strip("\"'")
     x = Extraction(
         number=_number(path.name, front, pairs, h1),
-        stem=_STEM_NUMBER.sub("", path.stem, count=1),
+        stem=stem_of(path.name),
         title=_TITLE_PREFIX.sub("", h1) or h1,
         meta=meta,
         body=body,
@@ -353,17 +378,20 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     for key in (*STORED_RELATIONS, "related"):
         value = front.get(key)
         items = value if isinstance(value, list) else [] if value is None else [value]
+        items += [v for _, k, v in raw_pairs if k == key]
         name = "relates-to" if key == "related" else key
         for item in items:
             if isinstance(item, int) and not isinstance(item, bool):
                 relations[name].add(item)
             elif isinstance(item, str):
-                relations[name].update(_refs(item, 0))
+                relations[name].update(_numbers(item))
+    partial = status not in (Status.SUPERSEDED, Status.DEPRECATED)
+    status_at = {n for n, key, _ in pairs if key == "status"} | {n for n, _ in status_lines[:1]}
     for value, _ in candidates:
-        _scan(value, relations, amended_by)
-    for _, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
+        _scan(value, relations, amended_by, partial)
+    for n, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
         if not line.lstrip().startswith("#"):
-            _scan(_plain(line), relations, amended_by)
+            _scan(_plain(line), relations, amended_by, partial and n in status_at)
 
     for key in (*MAKERS, "related"):
         meta.pop(key, None)

@@ -248,11 +248,13 @@ def files_at(root: Path, rev: str) -> list[str]:
 
 def added_dates(root: Path, directory: Path, rev: str | None = None) -> dict[str, dt.date]:
     """File name -> date of the commit that added it directly in `directory` (the oldest add wins),
-    from one `git log` starting at `rev` (default HEAD). `{}` when `directory` is outside `root`
-    or git fails."""
+    from one `git log` starting at `rev` (default HEAD). `{}` when `directory` is outside `root`,
+    the clone is shallow, or git fails."""
     rel = _rel(root, directory)
     if rel is None:
         return {}
+    if run(["rev-parse", "--is-shallow-repository"], root) == "true\n":
+        return {}  # the boundary commit would date every file (SPEC §4)
     # ponytail: --no-renames dates a renamed file from its rename; --follow per file if that matters
     out = run(
         [

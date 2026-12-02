@@ -316,3 +316,25 @@ def test_renumber_does_not_save_relations_completed_in_memory(initialized):
     )
     assert initialized.adr("renumber", "3", "--to", "9").code == 0
     assert "supersedes: [9]" in (initialized.adr_dir / "0004-new.md").read_text()
+
+
+def test_shallow_clone_leaves_git_dates_unresolved(initialized, tmp_path):
+    initialized.commit_all()
+    initialized.write("docs/adr/0002-q.md", "# Q\n\n* Status: accepted\n")
+    initialized.commit_all()
+    clone = tmp_path / "clone"
+    initialized.git("clone", "-q", "--depth", "1", f"file://{initialized.root}", str(clone))
+    rows = initialized.adr("list", "--json", cwd=clone).json()
+    assert [r["number"] for r in rows] == [1]  # 0002 is broken: no date
+
+
+def test_partial_supersession_reads_as_an_amendment(initialized):
+    initialized.write(
+        "docs/adr/0010-registry.md",
+        "# 10. Registry\n\n* Status: Accepted — its registry choice is superseded by ADR 0018\n"
+        "* Date: 2020-01-01\n",
+    )
+    initialized.write_adr(18, "new-registry")
+    found = {f["code"] for f in initialized.adr("check", "--json").json()["findings"]}
+    assert "status-mismatch" not in found
+    assert initialized.adr("show", "18", "--json").json()["relations"]["amends"] == [10]
