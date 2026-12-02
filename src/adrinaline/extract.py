@@ -14,7 +14,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap
 
 from adrinaline.frontmatter import FrontmatterError, FrontmatterMissing, flow, split
-from adrinaline.model import FILENAME_RE, STORED_RELATIONS, Status, number_of, stem_of
+from adrinaline.model import FILENAME_RE, STORED_RELATIONS, Status, date_of, number_of, stem_of
 
 SYNONYMS = {
     word: status
@@ -75,8 +75,9 @@ class Extraction:
     """What `extract` read from one file.
 
     `meta` is native frontmatter (other keys the file had are kept); `sources` names where
-    `status` and `date` came from (`frontmatter`, `line N` or `git`); `problems` are the required
-    fields it could not resolve; `amended_by` lists ADRs that amend this one (stored on them).
+    `status` and `date` came from (`frontmatter`, `line N`, `filename` or `git`); `problems` are
+    the required fields it could not resolve; `amended_by` lists ADRs that amend this one
+    (stored on them).
     """
 
     number: int | None
@@ -180,13 +181,13 @@ def _raw_pairs(line: str) -> list[tuple[str, str]]:
     return [(match[1].lower(), match[2].strip())] if match else []
 
 
-def _numbers(value: str) -> set[int]:
+def _numbers(value: str, names: Mapping[str, int]) -> set[int]:
     """The ADRs a relation value names: `3` and `[3, 4]` as numbers, else by the reference
     rules of `_refs`."""
     items = value.strip().strip("[]").split(",")
     if all(item.strip().isdigit() for item in items):
         return {int(item) for item in items}
-    return set(_refs(value, 0))
+    return set(_refs(value, 0, names))
 
 
 def _metadata(line: str) -> bool:
@@ -194,7 +195,15 @@ def _metadata(line: str) -> bool:
     return bool(_METADATA_START.match(line) or _pairs(line))
 
 
-def _refs(text: str, pos: int) -> list[int]:
+def _target(link: str, names: Mapping[str, int]) -> int | None:
+    """The number of the ADR-directory file a link points at (a provisional one included)."""
+    target = PurePosixPath(link.split("#")[0])
+    if target.parent != PurePosixPath("."):
+        return None
+    return number_of(target.name) or names.get(target.name)
+
+
+def _refs(text: str, pos: int, names: Mapping[str, int]) -> list[int]:
     """The run of ADR references starting at `pos`: links to files in the ADR directory, `ADR-N`,
     or zero-padded numbers, separated by commas, colons, `and`, `&`, pipes, whitespace or a
     parenthesised aside. Links elsewhere are skipped; any other token ends the run."""
@@ -203,8 +212,7 @@ def _refs(text: str, pos: int) -> list[int]:
         if gap := _GAP.match(text, pos):
             pos = gap.end()
         if link := _LINK.match(text, pos):
-            target = PurePosixPath(link[1].split("#")[0])
-            if target.parent == PurePosixPath(".") and (n := number_of(target.name)):
+            if n := _target(link[1], names):
                 found.append(n)
             pos = link.end()
         elif tag := _ADR_N.match(text, pos):
@@ -221,6 +229,7 @@ def _scan(
     text: str,
     relations: dict[str, set[int]],
     amended_by: set[int],
+    names: Mapping[str, int],
     partial: bool = False,
 ) -> None:
     """Read relation keywords and their references. With `partial` (a status value that is
@@ -229,7 +238,7 @@ def _scan(
     for match in _KEYWORD.finditer(text):
         name, inverse = KEYWORDS[match[1].lower()]
         inverse = inverse or (partial and name == "superseded-by")
-        (amended_by if inverse else relations[name]).update(_refs(text, match.end()))
+        (amended_by if inverse else relations[name]).update(_refs(text, match.end(), names))
 
 
 def _status(value: str) -> tuple[Status | None, str, int]:
@@ -276,9 +285,16 @@ def _number(name: str, front: Mapping, pairs: list[tuple[int, str, str]], h1: st
     return int(match[1]) or None if match else None
 
 
-def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = dict) -> Extraction:
+def extract(
+    path: Path,
+    text: str,
+    dates: Callable[[], Mapping[str, dt.date]] = dict,
+    names: Mapping[str, int] | None = None,
+) -> Extraction:
     """Read one foreign file (SPEC §4, "Foreign ADRs"). `dates` maps file names to the day git
-    added them; it is called only when the file names no date."""
+    added them; it is called only when the file names no date. `names` maps the file names of
+    date-named files to their provisional numbers."""
+    names = names or {}
     front, raw, body, start = _split(text)
     h1 = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), "")
     header, status_lines = _sections(body, start)
@@ -301,7 +317,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
                 elif key not in _HANDLED:
                     meta[key] = value.strip("\"'")
     x = Extraction(
-        number=_number(path.name, front, pairs, h1),
+        number=_number(path.name, front, pairs, h1) or names.get(path.name),
         stem=stem_of(path.name),
         title=_TITLE_PREFIX.sub("", h1) or h1,
         meta=meta,
@@ -332,7 +348,7 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
         else:
             x.sources["status"] = source
             if status is Status.SUPERSEDED:
-                relations["superseded-by"].update(_refs(value, end))
+                relations["superseded-by"].update(_refs(value, end, names))
             for other, where in candidates[1:]:
                 found = _status(other)[0]
                 if found is not None and found is not status:
@@ -347,12 +363,14 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
     dated += [(value, f"line {n}") for n, key, value in pairs if key == "date"]
     dated += candidates
     date = next(((d, s) for v, s in dated if (d := _iso(v)) is not None), None)
+    if date is None and (day := date_of(path.name)) is not None:
+        date = (day, "filename")
     if date is None and (day := dates().get(path.name)) is not None:
         date = (day, "git")
     if date is None:
         x.problems.append(
             "no date (frontmatter `date`, a `Date:` line, a date in the status, "
-            "or the git commit that added the file)"
+            "a date-named file, or the git commit that added the file)"
         )
     else:
         x.sources["date"] = date[1]
@@ -384,14 +402,14 @@ def extract(path: Path, text: str, dates: Callable[[], Mapping[str, dt.date]] = 
             if isinstance(item, int) and not isinstance(item, bool):
                 relations[name].add(item)
             elif isinstance(item, str):
-                relations[name].update(_numbers(item))
+                relations[name].update(_numbers(item, names))
     partial = status not in (Status.SUPERSEDED, Status.DEPRECATED)
     status_at = {n for n, key, _ in pairs if key == "status"} | {n for n, _ in status_lines[:1]}
     for value, _ in candidates:
-        _scan(value, relations, amended_by, partial)
+        _scan(value, relations, amended_by, names, partial)
     for n, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
         if not line.lstrip().startswith("#"):
-            _scan(_plain(line), relations, amended_by, partial and n in status_at)
+            _scan(_plain(line), relations, amended_by, names, partial and n in status_at)
 
     for key in (*MAKERS, "related"):
         meta.pop(key, None)

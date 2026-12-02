@@ -256,11 +256,11 @@ Keys are matched case-insensitively.
 
 | Field | Native key | Rule |
 |---|---|---|
-| number | (filename) | Filename `^(?:adr[-_]?)?(\d+)[-_.]`, case-insensitive, unless the name starts with a valid `YYYYMMDD` or `YYYY-MM-DD` date. Else an `id` or `adr` key (frontmatter or metadata line) whose whole value is a number (`ADR-0009`, `5`), else `ADR-N` at the start of the `# ` heading. Else, or when the number is 0 (`0000-template.md`), not an ADR. |
+| number | (filename) | Filename `^(?:adr[-_]?)?(\d+)[-_.]`, case-insensitive, unless the name starts with a valid `YYYYMMDD` or `YYYY-MM-DD` date. Else an `id` or `adr` key (frontmatter or metadata line) whose whole value is a number (`ADR-0009`, `5`), else `ADR-N` at the start of the `# ` heading. Else, or when the number is 0 (`0000-template.md`), not an ADR. A date-named file without such a number gets a provisional number (below). |
 | slug | (filename) | Filename stem without the number or date prefix the name carries (`adr-003-`, `0002-`, `20210101-`; `2fa-login.md` keeps its whole stem), slugified (§4); if empty, the slugified title. |
 | title | H1 | First `# ` heading without a leading number prefix: `42. `, `0004: `, `ADR-003: `, `ADR-0010 — `, `ADR 7 - `, `ADR: ` (separators `.`, `:`, `—`, `–`, `-`). |
 | status | `status` | First word of the value, case-folded, through the synonym table. Anything else is unresolved. |
-| date | `date` | `date` key, else the first ISO date in the status value (`Accepted · 2026-09-14`), else the git add date (below), source `git`. |
+| date | `date` | `date` key, else the first ISO date in the status value (`Accepted · 2026-09-14`), else the date of a date-named file (`20210101-x.md`), source `filename`, else the git add date (below), source `git`. |
 | decision-makers | `decision-makers` | Keys `decision-makers`, `deciders`, `decision makers`; a comma-separated string becomes a list. |
 | relations | `supersedes`, `superseded-by`, `amends`, `depends-on`, `relates-to` | See below. |
 | tags | `tags` | Frontmatter `tags` or a `Tags:` line (comma-separated). |
@@ -324,6 +324,14 @@ file or its frontmatter; a later rewrite of the same relation on a native ADR (`
 and `check` reports `conflict` (warning) naming both. For `status` that is any two sources
 (frontmatter, a `Status:` line, a `Status` section); for `date`, `decision-makers` and `tags`,
 frontmatter against the first metadata line. Relations are merged, not conflicted.
+
+**Date-named files.** A file named `YYYYMMDD-slug.md` (log4brains; a valid date) whose
+frontmatter and heading give no number gets a provisional one: such files are ordered by (date,
+file name) and numbered from one above the highest other number in the set, before relations are
+read, so links to them resolve. Every command shows these numbers and `adr import` writes them,
+but they are not stable: `adr new` allocates from file names, and the new ADR or a date-named file
+with an earlier date shifts the ones after it. The `foreign-format` message and `adr prime` say
+so; do not cite them in commit trailers.
 
 #### Read-only view
 
@@ -836,3 +844,6 @@ Each criterion is an automated test.
     reported as `conflict`.
 41. `adr list --at HEAD~1` reads a foreign set as of that revision, including git add
     dates.
+42. A set with `0001-a.md`, `20210301-c.md` and `20210101-b.md` (log4brains bullets, `c`
+    `superseded by [b](20210101-b.md)`) lists b as 2 and c as 3 with their file-name dates and the
+    relation; `check` names their numbers provisional.

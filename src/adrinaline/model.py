@@ -151,6 +151,8 @@ class Adr:
     frontmatter; `number` and `slug` come from the filename, `title` from the first `# ` heading.
     `native` is False for a foreign file read by `extract` (SPEC §4); `meta` then holds the
     frontmatter an import would write, while `text` and `body` are the file as it is.
+    `provisional` is True for a date-named file numbered by its place in the set (SPEC §4); the
+    number is not stable until `adr import`.
     """
 
     number: int
@@ -169,6 +171,7 @@ class Adr:
     reviewed: dt.date | None = None
     revisit_if: str | None = None
     native: bool = True
+    provisional: bool = False
 
     @property
     def id(self) -> str:

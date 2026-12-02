@@ -114,11 +114,21 @@ def briefing(
     counts = {s.value: counter[s.value] for s in Status if counter[s.value]}
     summary = ", ".join(f"{n} {status}" for status, n in counts.items()) or "none yet"
     foreign = sum(1 for adr in graph.adrs if not adr.native)
-    summary_line = f"ADRs live in `{dir_label}`: {summary}." + (
-        f" Read-only, in a foreign format: {foreign}. "
-        "Ask the human before running `adr import --write`."
-        if foreign
-        else ""
+    provisional = any(adr.provisional for adr in graph.adrs)
+    summary_line = (
+        f"ADRs live in `{dir_label}`: {summary}."
+        + (
+            f" Read-only, in a foreign format: {foreign}. "
+            "Ask the human before running `adr import --write`."
+            if foreign
+            else ""
+        )
+        + (
+            " Numbers of date-named ADRs are provisional until `adr import`; "
+            "do not cite them in `ADR:` trailers."
+            if provisional
+            else ""
+        )
     )
     parts = [
         "# ADR briefing",

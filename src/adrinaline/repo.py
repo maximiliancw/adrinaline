@@ -26,6 +26,7 @@ from adrinaline.model import (
     AdrError,
     Finding,
     Status,
+    date_of,
     number_of,
     parse_adr,
 )
@@ -174,6 +175,13 @@ def _complete(adrs: list[Adr], amended: list[tuple[Adr, list[int]]]) -> None:
                 adr.relations["relates-to"].remove(n)
 
 
+def _provisional(taken: set[int], names: Iterable[str]) -> dict[str, int]:
+    """Numbers for date-named files without one (SPEC §4): ordered by (date, name), counting on
+    from the highest number in the set. They shift when a lower one is added."""
+    dated = sorted((day, name) for name in names if (day := date_of(name)))
+    return {name: n for n, (_, name) in enumerate(dated, max(taken, default=0) + 1)}
+
+
 def parse_all(
     items: Iterable[tuple[Path, str]], dates: Callable[[], Mapping[str, dt.date]] = dict
 ) -> AdrSet:
@@ -183,12 +191,14 @@ def parse_all(
     by `extract` unless it is native-shaped or not `.md`: resolved, it joins the set with a
     `foreign-format` warning (plus any `conflict`); without a number it is a `bad-filename`
     warning; otherwise it is an error with the native code and what extraction missed. `dates` is
-    handed to `extract.extract`.
+    handed to `extract.extract`. Date-named files without a number are numbered after every other
+    file (`_provisional`), and every foreign file is then read again so links to them resolve.
     """
     adrs: list[Adr] = []
     problems: list[Finding] = []
     numbers: set[int] = set()
     amended: list[tuple[Adr, list[int]]] = []
+    pending: list[tuple[Path, str, AdrError, extract.Extraction | None]] = []
     for path, text in items:
         name = path.name
         if name.startswith(".") or name.lower() in SKIPPED:
@@ -200,14 +210,28 @@ def parse_all(
         except AdrError as exc:
             native = exc
         readable = name.endswith(".md") and not extract.native_shaped(name, text)
-        x = extract.extract(path, text, dates) if readable else None
+        pending.append(
+            (path, text, native, extract.extract(path, text, dates) if readable else None)
+        )
+    taken = numbers | {
+        n for path, _, _, x in pending if (n := x.number if x else number_of(path.name))
+    }
+    provisional = _provisional(
+        taken, [path.name for path, _, _, x in pending if x and x.number is None]
+    )
+    for path, text, native, x in pending:
+        name = path.name
+        if x is not None and provisional:
+            # ponytail: foreign files are extracted twice when date-named files exist; cheap, pure
+            x = extract.extract(path, text, dates, provisional)
         number = x.number if x is not None else number_of(name)
         if number is None:
             problems.append(
                 Finding("bad-filename", "warning", str(path), f"{name}: not NNNN-slug.md, ignored")
             )
             continue
-        numbers.add(number)
+        if name not in provisional:  # provisional numbers shift; `adr new` must not count them
+            numbers.add(number)
         if x is None:
             problems.append(Finding(native.code, "error", str(path), native.message))
             continue
@@ -223,6 +247,8 @@ def parse_all(
                 adr = _foreign(path, text, x)
             except AdrError as exc:
                 missing = [exc.message]
+            else:
+                adr.provisional = name in provisional
         if missing:
             message = f"{base.message}; {'; '.join(missing)}; add the missing frontmatter by hand"
             problems.append(Finding(base.code, "error", str(path), message))
@@ -234,7 +260,8 @@ def parse_all(
                 "foreign-format",
                 "warning",
                 str(path),
-                f"{adr.id} is in a foreign format and read-only; `adr import` converts it",
+                f"{adr.id} is in a foreign format and read-only; `adr import` converts it"
+                + (" and fixes its provisional number" if adr.provisional else ""),
             )
         )
         problems += [

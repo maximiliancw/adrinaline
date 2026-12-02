@@ -95,6 +95,8 @@ ADRs written in another format (adr-tools, MADR 2–4, a team's own header) are 
 They are read-only. Never convert them by hand; run `adr import` (a dry run), show the plan and ask
 the human before `adr import --write`. When `check` names a field it could not read, ask the human
 for the value and add that frontmatter key to the file.
+A date-named file (`20210101-use-x.md`) gets a provisional number, shown by every command but not
+stable until `adr import`: do not cite it in an `ADR:` trailer.
 
 ## Before finishing
 

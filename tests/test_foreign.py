@@ -338,3 +338,45 @@ def test_partial_supersession_reads_as_an_amendment(initialized):
     found = {f["code"] for f in initialized.adr("check", "--json").json()["findings"]}
     assert "status-mismatch" not in found
     assert initialized.adr("show", "18", "--json").json()["relations"]["amends"] == [10]
+
+
+def test_date_named_files_get_provisional_numbers(initialized):  # design criterion 50, read half
+    initialized.write(
+        "docs/adr/20210301-c.md", "# C\n\n- Status: superseded by [b](20210101-b.md)\n"
+    )
+    initialized.write("docs/adr/20210101-b.md", "# B\n\n- Status: accepted\n")
+    rows = initialized.adr("list", "--json").json()
+    assert [(r["number"], r["title"], r["date"], r["status"]) for r in rows][1:] == [
+        (2, "B", "2021-01-01", "accepted"),
+        (3, "C", "2021-03-01", "superseded"),
+    ]
+    assert initialized.adr("show", "2", "--json").json()["relations"]["supersedes"] == [3]
+    findings = initialized.adr("check", "--json").json()["findings"]
+    assert [f["code"] for f in findings] == ["foreign-format", "foreign-format"]
+    assert all("provisional" in f["message"] for f in findings)
+    assert "provisional" in initialized.adr("prime").out
+
+
+def test_date_named_file_with_an_id_keeps_it(initialized):
+    initialized.write("docs/adr/20210101-b.md", "---\nid: 7\n---\n# B\n\n- Status: accepted\n")
+    initialized.write("docs/adr/20210301-c.md", "# C\n\n- Status: accepted\n")
+    rows = initialized.adr("list", "--json").json()
+    assert [r["number"] for r in rows] == [1, 7, 8]
+    messages = {
+        f["path"]: f["message"]
+        for f in initialized.adr("check", "--json").json()["findings"]
+        if f["code"] == "foreign-format"
+    }
+    assert "provisional" not in messages["docs/adr/20210101-b.md"]
+    assert "provisional" in messages["docs/adr/20210301-c.md"]
+
+
+def test_new_shifts_provisional_numbers_instead_of_colliding(initialized):
+    initialized.write("docs/adr/20210101-b.md", "# B\n\n- Status: accepted\n")
+    assert initialized.adr("new", "Y").out.strip().endswith("0002-y.md")
+    rows = initialized.adr("list", "--json").json()
+    assert [(r["number"], r["title"]) for r in rows] == [
+        (1, "Record architecture decisions"),
+        (2, "Y"),
+        (3, "B"),
+    ]

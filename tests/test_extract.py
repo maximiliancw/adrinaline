@@ -360,6 +360,21 @@ def test_partial_supersession_in_an_accepted_status_is_an_amendment():
     assert x.amended_by == [18]
 
 
+def test_date_named_file_takes_its_date_and_resolves_links_through_names():
+    text = "# C\n\n- Status: superseded by [b](20210101-b.md)\n"
+    x = run("20210301-c.md", text)
+    assert (x.number, x.stem, x.sources["date"], x.meta["date"]) == (
+        None,
+        "c",
+        "filename",
+        D(2021, 3, 1),
+    )
+    assert "superseded-by" not in x.meta
+    names = {"20210101-b.md": 2, "20210301-c.md": 3}
+    x = extract(Path("d/20210301-c.md"), text, dict, names)
+    assert x.number == 3 and x.meta["superseded-by"] == [2]
+
+
 def test_deprecated_superseded_by_is_a_full_replacement():
     x = run(
         "0010-p.md", "# P\n\n- Status: Deprecated, superseded by ADR 0018\n- Date: 2020-01-01\n"
