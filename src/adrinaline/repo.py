@@ -362,6 +362,19 @@ def writable(*adrs: Adr) -> None:
             )
 
 
+def stable(*adrs: Adr) -> None:
+    """Raise `not-imported` for the first ADR with a provisional number: it shifts until
+    `adr import`, so no file may store it."""
+    for adr in adrs:
+        if adr.provisional:
+            raise AdrError(
+                "not-imported",
+                f"{adr.id} ({adr.path.name}) has a provisional number; `adr import` fixes it",
+                path=str(adr.path),
+                number=adr.number,
+            )
+
+
 def save(adr: Adr) -> None:
     writable(adr)
     adr.text = render(adr.meta, adr.body)
@@ -552,6 +565,7 @@ def link(graph: AdrGraph, src: Adr, relation: str, dst: Adr) -> bool:
     if relation not in LINKABLE:
         raise AdrError("bad-relation", f"cannot link with {relation!r}; use one of {LINKABLE}")
     writable(src)
+    stable(dst)
     if src.number == dst.number:
         raise AdrError("self-relation", f"{src.id} cannot {relation} itself")
     check_acyclic(graph, relation, src.number, dst.number)

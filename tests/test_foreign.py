@@ -389,3 +389,29 @@ def test_links_reach_a_date_named_file_that_has_its_own_number(initialized):
     )
     c = initialized.adr("show", "8", "--json").json()
     assert c["relations"]["superseded-by"] == [7]
+
+
+def log4brains(w, name: str, extra: str = ""):
+    return w.write(
+        f"docs/adr/{name}", f"# {name[9:-3]}\n\n- Status: accepted\n{extra}\n## Context\n"
+    )
+
+
+def test_provisional_numbers_are_marked(initialized):
+    log4brains(initialized, "20210101-b.md")
+    [row] = [r for r in initialized.adr("list", "--json").json() if r["number"] == 2]
+    assert row["provisional"] is True
+    assert "provisional" in initialized.adr("list").out
+    assert "provisional" in initialized.adr("show", "2").out
+    assert initialized.adr("show", "1", "--json").json()["provisional"] is False
+
+
+def test_links_to_provisional_numbers_are_refused(initialized):
+    log4brains(initialized, "20210101-b.md")
+    before = initialized.path_of(1).read_text()
+    result = initialized.adr("link", "1", "relates-to", "2", "--json")
+    assert error_code(result) == (3, "not-imported")
+    assert initialized.path_of(1).read_text() == before
+    result = initialized.adr("new", "X", "--amends", "2", "--json")
+    assert error_code(result) == (3, "not-imported")
+    assert not list(initialized.adr_dir.glob("0003-*.md"))

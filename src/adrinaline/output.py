@@ -130,6 +130,7 @@ def adr_dict(
         "date": adr.date.isoformat(),
         "path": out.rel(adr.path),
         "format": "native" if adr.native else "foreign",
+        "provisional": adr.provisional,
         "tags": list(adr.tags),
         "scope": list(adr.scope),
         "review-by": adr.review_by.isoformat() if adr.review_by else None,

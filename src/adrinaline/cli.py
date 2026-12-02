@@ -87,13 +87,17 @@ def _confirm(label: str) -> bool:
 
 
 def list_line(adr: Adr, out: Out) -> str:
-    return f"{adr.id}  {out.status(adr.status, 10)}  {adr.date}  {adr.title}"
+    line = f"{adr.id}  {out.status(adr.status, 10)}  {adr.date}  {adr.title}"
+    return line + "  (provisional)" if adr.provisional else line
 
 
 def show_text(
     adr: Adr, relations: dict[str, list[int]], by_number: dict[int, Adr], out: Out
 ) -> str:
-    lines = [f"{adr.id} {adr.title}", f"status: {out.status(adr.status)}   date: {adr.date}"]
+    lines = [
+        f"{adr.id} {adr.title}" + (" (provisional number)" if adr.provisional else ""),
+        f"status: {out.status(adr.status)}   date: {adr.date}",
+    ]
     if adr.tags:
         lines.append("tags: " + ", ".join(adr.tags))
     if adr.scope:
@@ -285,6 +289,7 @@ def cmd_new(ctx: Ctx) -> None:
             for r, refs in wanted.items()
         }
         repo.writable(*targets["supersedes"])  # supersede writes the old ADR too
+        repo.stable(*(d for r in LINKABLE for d in targets[r]))
         for old in targets["supersedes"]:
             if old.status is not Status.ACCEPTED and not args.force:
                 raise AdrError(
