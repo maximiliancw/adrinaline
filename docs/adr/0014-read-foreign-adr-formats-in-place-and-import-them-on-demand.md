@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-11-30
+status: accepted
+date: 2026-12-02
 scope: [src/adrinaline/extract.py]
 relates-to: [3, 4]
 ---
