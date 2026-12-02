@@ -299,3 +299,10 @@ def test_save_refuses_a_foreign_adr(tmp_path):
         repo.save(adr)
     assert exc.value.code == "not-imported"
     assert path.read_text().startswith("# B")
+
+
+def test_parse_all_keeps_the_extraction_of_foreign_adrs():
+    s = repo.parse_all(
+        [(Path("d/0002-q.md"), "# 2. Q\n\n* Status: accepted\n* Date: 2020-01-01\n")]
+    )
+    assert s.extractions[Path("d/0002-q.md")].converted == "# Q\n"

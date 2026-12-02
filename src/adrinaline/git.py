@@ -277,3 +277,16 @@ def added_dates(root: Path, directory: Path, rev: str | None = None) -> dict[str
         elif line and day and PurePosixPath(line).parent == PurePosixPath(rel):
             found[PurePosixPath(line).name] = day  # newest first: the oldest add is written last
     return found
+
+
+def grep(root: Path, needles: list[str]) -> list[tuple[str, int, str]]:
+    """Tracked lines holding any of `needles` (fixed strings): (path, line, text)."""
+    if not needles:
+        return []
+    args = ["grep", "-n", "-I", "--full-name", "-F", *(a for n in needles for a in ("-e", n))]
+    out = run(args, root) or ""  # exit 1 (no match) also gives None
+    found = []
+    for row in out.splitlines():
+        path, line, text = row.split(":", 2)
+        found.append((path, int(line), text))
+    return found

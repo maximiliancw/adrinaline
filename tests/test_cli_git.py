@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from adrinaline import git
 from adrinaline.cli import build_parser
 
 
@@ -222,3 +223,10 @@ def test_numbers_on_refs_shares_one_ls_tree_per_commit(monkeypatch, tmp_path):
     found = git.numbers_on_refs(tmp_path, tmp_path / "docs/adr")
     assert calls == ["abc123"]  # one ls-tree for both refs
     assert found == {3: "feature-a"}  # first ref in refname order
+
+
+def test_grep_finds_tracked_lines(ws):
+    ws.write("README.md", "see adr-003-x.md\n")
+    ws.commit_all()
+    assert git.grep(ws.root, ["adr-003-x.md"]) == [("README.md", 1, "see adr-003-x.md")]
+    assert git.grep(ws.root, []) == []

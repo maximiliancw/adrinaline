@@ -11,7 +11,7 @@ import time
 import tomllib
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 
@@ -52,6 +52,7 @@ class AdrSet:
     adrs: list[Adr]
     problems: list[Finding]
     numbers: set[int]
+    extractions: dict[Path, extract.Extraction] = field(default_factory=dict)
 
 
 def _ancestors(start: Path, top: Path | None) -> Iterator[Path]:
@@ -199,6 +200,7 @@ def parse_all(
     problems: list[Finding] = []
     numbers: set[int] = set()
     amended: list[tuple[Adr, list[int]]] = []
+    extractions: dict[Path, extract.Extraction] = {}
     pending: list[tuple[Path, str, AdrError, extract.Extraction | None]] = []
     for path, text in items:
         name = path.name
@@ -259,6 +261,7 @@ def parse_all(
             problems.append(Finding(base.code, "error", str(path), message))
             continue
         adrs.append(adr)
+        extractions[path] = x
         amended.append((adr, x.amended_by))
         problems.append(
             Finding(
@@ -274,7 +277,7 @@ def parse_all(
         ]
     _complete(adrs, amended)
     adrs.sort(key=lambda adr: (adr.number, adr.slug))
-    return AdrSet(adrs, problems, numbers)
+    return AdrSet(adrs, problems, numbers, extractions)
 
 
 def _read(path: Path) -> str:
