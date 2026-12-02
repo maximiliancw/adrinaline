@@ -45,7 +45,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.2",
     "ty>=0.0.92",
-    "zizmor==1.32.0",
+    "zizmor==1.33.1",
 ]
 release = ["commitizen>=4.19.3"]
 docs = [
