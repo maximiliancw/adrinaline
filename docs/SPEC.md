@@ -363,6 +363,29 @@ with anything more (a conflicting value, an aside, prose) stays verbatim.
   the first write.
 - `check --fix` never writes a foreign file; findings on foreign files stay.
 
+#### Importing
+
+`adr import [--write]` converts every foreign ADR (always the whole set).
+
+- **Plan (default).** Writes nothing. Per file: the rename (`adr-003-x.md` to `0003-x.md`; none when
+  the name already matches), each field with its value and source (a `git` source is marked
+  inferred; null when unknown), the removed body lines with their line numbers, and the changed
+  `# ` heading; the keys added to other ADRs to complete a relation both ways; the ADR-directory
+  links to rewrite; links from elsewhere in the repository to a renamed file, found by one
+  read-only `git grep -n` over tracked files, which are listed and not rewritten; and the
+  blockers: broken files and every `adr check` error the converted set would have. Human output
+  is one block per file, then the blockers and a closing line. Exit 0 when nothing blocks, else 1.
+- **`--write`.** Performs the plan only when nothing blocks and no rename target exists
+  (all-or-nothing). Converted files are written first, each atomically (temp file and
+  `os.replace`), then the old names are removed; a target that already holds the converted text
+  counts as written, so a rerun converges. Then completion keys are added to other ADRs (native
+  ones included) and ADR-directory links to renamed files are rewritten. A second run changes
+  nothing. `--write` with `--at` is a usage error (exit 2). Git stays read-only.
+- **Provisional numbers.** Until `adr import`, a command that would store a provisional number
+  (a link or a new relation to a date-named ADR, or any write to one) fails with `not-imported`
+  (exit 3) and writes nothing. `list` marks the number `(provisional)` and `show`
+  `(provisional number)`.
+
 ## 5. Locating the ADR directory
 
 First match wins:
@@ -511,6 +534,7 @@ Global flags: `--json` (machine output), `--dir PATH` (overrides §5),
 | `adr for PATH... [--all]` | List the ADRs in force that govern each path (§8). `--all` includes `proposed`. |
 | `adr renumber REF --to N` | Rename the file, rewrite every relation that points at the old number, and rewrite Markdown links of the form `NNNN-slug.md` in all ADR bodies. Refuses if N is taken. If the old number is duplicated, numeric relations are left alone (they keep pointing at the remaining file) and only filename links are rewritten. |
 | `adr log REF` | `git log --follow` for the ADR file (date, short commit hash, author, subject). With `--at REV`, the ADR is looked up at REV and only commits reachable from REV are listed. |
+| `adr import [--write]` | Plan the conversion of every foreign ADR (§4, "Importing"). Writes nothing unless `--write`, which writes only when nothing blocks (all-or-nothing, idempotent). Exit 1 on blockers. `--write` with `--at` is a usage error. `--json` is `{"ok": bool, "written": bool, "files": [{"from", "to", "number", "fields": {name: {"value", "source"}}, "removed": [{"line", "text"}], "title": {"from", "to"} \| null}], "completed": [{"path", "relation", "to"}], "links": [{"path", "from", "to"}], "external_links": [{"path", "line", "target"}], "blockers": [finding]}`. |
 | `adr prime [--budget N]` | Print the agent briefing (§12), optionally limiting the decisions-in-force list to about N words. |
 | `adr skill [--install DIR]` | Print the bundled `SKILL.md`. With `--install`, write `SKILL.md` and `references/frontmatter.md` into the skill directory `DIR` (created with parents) and print the written paths. |
 
@@ -584,7 +608,7 @@ severity with the code the native parse gives for it (`no-frontmatter`, `missing
   printed to stdout. Diagnostics go to stderr.
 - ADR object: `{"number": 7, "id": "0007", "slug": "…", "title": "…",
   "status": "…", "date": "YYYY-MM-DD", "path": "docs/adr/0007-….md",
-  "format": "native" | "foreign",
+  "format": "native" | "foreign", "provisional": bool,
   "tags": [], "scope": [], "review-by": "YYYY-MM-DD" | null, "reviewed": "YYYY-MM-DD" | null,
   "revisit-if": "…" | null, "relations": {"supersedes": [3], …}, "meta": {…other keys}}`.
   `show` adds `"body"`, and `"successor"` (number at the end of the
@@ -860,3 +884,17 @@ Each criterion is an automated test.
 43. A set with `0001-a.md`, `20210301-c.md` and `20210101-b.md` (log4brains bullets, `c`
     `superseded by [b](20210101-b.md)`) lists b as 2 and c as 3 with their file-name dates and the
     relation; `check` names their numbers provisional.
+44. `adr import` leaves `git status --porcelain` unchanged and prints the plan; `--write`
+    converts the set, `adr list --json` matches the pre-import output except `format`, `path` and
+    `provisional`, and `adr check --strict` exits 0.
+45. A second `adr import --write` leaves every file byte-identical.
+46. With one broken file in the selection, `adr import --write` exits 1 and leaves every file
+    byte-identical.
+47. `adr-003-x.md` becomes `0003-x.md`; a link to it in another ADR is rewritten; a link in
+    `README.md` is listed under `external_links` and not rewritten.
+48. Every body line the import removes is listed and rebuildable from the written frontmatter.
+49. Foreign 0010 with `Status: Superseded by ADR-0018` and native 0018 without `supersedes`:
+    after `--write`, 0018 has `supersedes: [10]`; 0010 has `superseded-by: [18]` and status
+    `superseded`.
+50. `adr link`, `adr new --amends` and the other relation writers refuse a provisional number
+    with `not-imported`; `list` marks it `(provisional)`; `list --json` has `"provisional": true`.
