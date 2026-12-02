@@ -132,9 +132,10 @@ SKIPPED = {"readme.md", "index.md", "template.md"}
 
 def _foreign(path: Path, text: str, x: extract.Extraction) -> Adr:
     """The read-only `Adr` for an extracted file: parsed from the native file an import would
-    write, so it passes the same validation, then pointed back at the file as it is."""
+    write, converted body included, so it passes the same validation, then pointed back at the
+    file as it is."""
     slug = _slug(x.stem) or slugify(x.title)
-    adr = parse_adr(Path(f"{x.number:04d}-{slug}.md"), render(x.meta, f"# {x.title}\n"))
+    adr = parse_adr(Path(f"{x.number:04d}-{slug}.md"), render(x.meta, x.converted))
     adr.path, adr.text, adr.body, adr.native = path, text, x.body, False
     return adr
 

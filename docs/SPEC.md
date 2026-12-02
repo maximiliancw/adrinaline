@@ -333,6 +333,16 @@ but they are not stable: `adr new` allocates from file names, and the new ADR or
 with an earlier date shifts the ones after it. The `foreign-format` message and `adr prime` say
 so; do not cite them in commit trailers.
 
+**Body.** What `adr import` writes as the body: a metadata line of the header or a line of the
+`Status` section is removed when everything on it went into the frontmatter — its key is
+`status`, `date`, `decision-makers`/`deciders`, `tags` or a relation keyword, its value is the
+extracted value plus references, separators and Markdown emphasis, it is not continued on
+indented lines, and a table row has exactly two cells. A `Status` section left without content
+goes with its heading, a blockquote left with only `>` lines and a table left with only its
+header and rule go too, and the blank lines after a removal collapse when a blank line precedes
+it. The `# ` heading loses its number prefix. Nothing else changes; a line with anything more (a
+conflicting value, an aside, prose) stays verbatim.
+
 #### Read-only view
 
 - Every read command (`list`, `show`, `index`, `graph`, `for`, `prime`, `trace`, `log`, `drift`,
@@ -844,6 +854,8 @@ Each criterion is an automated test.
     reported as `conflict`.
 41. `adr list --at HEAD~1` reads a foreign set as of that revision, including git add
     dates.
-42. A set with `0001-a.md`, `20210301-c.md` and `20210101-b.md` (log4brains bullets, `c`
+42. Every body line the conversion removes is listed with its line number, and extracting the
+    removed lines alone gives no field that differs from the frontmatter written.
+43. A set with `0001-a.md`, `20210301-c.md` and `20210101-b.md` (log4brains bullets, `c`
     `superseded by [b](20210101-b.md)`) lists b as 2 and c as 3 with their file-name dates and the
     relation; `check` names their numbers provisional.

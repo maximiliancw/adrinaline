@@ -58,6 +58,10 @@ _PADDED = re.compile(r"0\d{3,}\b")
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _PAIR = re.compile(r"([A-Za-z](?:[\w -]*\w)?)\s*:\s*(.*)")
+_FILLER = re.compile(r"(?:[\s,;:·|*_&—–-]|\band\b)+", re.I)
+_BY = re.compile(r"\s*by\b", re.I)
+_QUOTE_ONLY = re.compile(r"\s*>[\s>]*")
+_TABLE_RULE = re.compile(r"\s*\|?[\s:|-]*-[\s:|-]*\|?\s*")
 _RAW_PAIR = re.compile(r"([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*)")
 _MARKER = re.compile(r"^\s*(?:>\s?)*(?:[-*+]\s+)?")
 _HEADING = re.compile(r"(#{1,6})\s+(.*)")  # linear: the closing `#`s are stripped in Python
@@ -78,6 +82,8 @@ class Extraction:
     `status` and `date` came from (`frontmatter`, `line N`, `filename` or `git`); `problems` are
     the required fields it could not resolve; `amended_by` lists ADRs that amend this one
     (stored on them).
+    `converted` is the body an import writes and `removed` the file line numbers and text of the
+    non-blank lines it drops.
     """
 
     number: int | None
@@ -87,6 +93,8 @@ class Extraction:
     body: str
     sources: dict[str, str] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    converted: str = ""
+    removed: list[tuple[int, str]] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
     amended_by: list[int] = field(default_factory=list)
 
@@ -129,11 +137,15 @@ def _split(text: str) -> tuple[CommentedMap, list[tuple[int, str]], str, int]:
     return meta, [], body, len(text[: len(text) - len(body)].splitlines()) + 1
 
 
-def _sections(body: str, start: int) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
+def _sections(
+    body: str, start: int
+) -> tuple[list[tuple[int, str]], list[tuple[int, str]], list[int]]:
     """The header lines (numbered from `start`) up to the first heading after the title that is
-    not a `Status` heading, and the non-blank lines of the first `Status` section anywhere."""
+    not a `Status` heading, the non-blank lines of the first `Status` section anywhere, and the
+    line numbers of that section, its heading included."""
     header: list[tuple[int, str]] = []
     status: list[tuple[int, str]] = []
+    section: list[int] = []
     in_header, in_status, seen_status, seen_title = True, False, False, False
     for n, line in enumerate(body.splitlines(), start):
         if heading := _HEADING.match(line):
@@ -145,12 +157,16 @@ def _sections(body: str, start: int) -> tuple[list[tuple[int, str]], list[tuple[
             seen_title = seen_title or len(heading[1]) == 1
             in_status = is_status and not seen_status
             seen_status = seen_status or is_status
+            if in_status:
+                section.append(n)
             continue
-        if in_status and line.strip():
-            status.append((n, line.strip()))
+        if in_status:
+            section.append(n)
+            if line.strip():
+                status.append((n, line.strip()))
         elif in_header:
             header.append((n, line))
-    return header, status
+    return header, status, section
 
 
 def _plain(line: str) -> str:
@@ -158,20 +174,20 @@ def _plain(line: str) -> str:
     return _MARKER.sub("", line, count=1).replace("**", "").replace("__", "").strip()
 
 
-def _pairs(line: str) -> list[tuple[str, str]]:
+def _pairs(line: str, whole: bool = False) -> list[tuple[str, str]]:
     """`Key: value` pairs on one header line: a list item, plain line, blockquote, a run separated
-    by `·` or `|`, or a table row (`| Key | value |`). Keys are lower-cased."""
+    by `·` or `|`, or a table row (`| Key | value |`). Keys are lower-cased. With `whole`, none
+    unless the line is nothing but pairs (a table row of exactly two cells)."""
     text = _plain(line)
     if text.startswith("|"):
         cells = [c.strip() for c in text.strip("|").split("|")]
-        if len(cells) >= 2 and _TABLE_KEY.fullmatch(cells[0]):
+        if len(cells) >= 2 and _TABLE_KEY.fullmatch(cells[0]) and not (whole and len(cells) > 2):
             return [(cells[0].rstrip(":").strip().lower(), cells[1])]
         return []
-    return [
-        (m[1].strip().lower(), m[2].strip())
-        for part in _SEPARATOR.split(text)
-        if (m := _PAIR.fullmatch(part.strip()))
-    ]
+    matches = [_PAIR.fullmatch(part.strip()) for part in _SEPARATOR.split(text)]
+    if whole and not all(matches):
+        return []
+    return [(m[1].strip().lower(), m[2].strip()) for m in matches if m]
 
 
 def _raw_pairs(line: str) -> list[tuple[str, str]]:
@@ -241,6 +257,114 @@ def _scan(
         (amended_by if inverse else relations[name]).update(_refs(text, match.end(), names))
 
 
+def _leftover(text: str, names: Mapping[str, int]) -> tuple[str, set[int]]:
+    """What `text` holds besides relation keywords, references, separators and emphasis, and the
+    numbers its references name."""
+    found: set[int] = set()
+
+    def drop(match: re.Match[str]) -> str:
+        n = _target(match[1], names) if match.re is _LINK else int(match[match.lastindex or 0])
+        if n is None:
+            return match[0]
+        found.add(n)
+        return " "
+
+    for pattern in (_LINK, _ADR_N, _PADDED):
+        text = pattern.sub(drop, text)
+    return _FILLER.sub("", _KEYWORD.sub(" ", text)), found
+
+
+def _consumed(key: str, value: str, x: Extraction, names: Mapping[str, int]) -> bool:
+    """Whether a metadata pair holds nothing the frontmatter of `x` does not (SPEC §4, "Body").
+    `key` is empty for a line of a `Status` section after its first."""
+    meta = x.meta
+    if key in MAKERS or key == "tags":
+        return _names(value) == list(meta.get("tags" if key == "tags" else "decision-makers") or [])
+    if key == "status":
+        status, _, end = _status(value)
+        if status is None or meta.get("status") != status.value:
+            return False
+        value = _BY.sub(" ", value[end:], count=1)
+    elif key == "date":
+        if _iso(value) != meta.get("date"):
+            return False
+    elif key and key not in KEYWORDS and key not in STORED_RELATIONS:
+        return False
+    if isinstance(day := meta.get("date"), dt.date):  # unresolved, it may be a raw string
+        value = value.replace(day.isoformat(), " ")
+    rest, found = _leftover(value, names)
+    related = {n for name in STORED_RELATIONS for n in meta.get(name) or ()} | set(x.amended_by)
+    return not rest and found <= related
+
+
+def _convert(
+    body: str,
+    start: int,
+    header: list[tuple[int, str]],
+    section: list[int],
+    x: Extraction,
+    names: Mapping[str, int],
+) -> tuple[str, list[tuple[int, str]]]:
+    """The body an import writes (SPEC §4, "Body") and the non-blank lines it removes: metadata
+    lines whose every value went into the frontmatter; a `Status` section left without content,
+    heading included; a blockquote left with only `>` lines and a table left with only its header
+    and rule; the blank lines after a removal when a blank line precedes it. The `# ` heading
+    loses its number prefix. Nothing else changes."""
+    lines = body.splitlines(keepends=True)
+    drop: set[int] = set()
+    for n, line in header:
+        i = n - start
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        continued = following.strip() and following[:1].isspace()
+        pairs = _pairs(line, whole=True)
+        if pairs and not continued and all(_consumed(k, v, x, names) for k, v in pairs):
+            drop.add(i)
+    content = [n for n in section[1:] if lines[n - start].strip()]
+    for k, n in enumerate(content):
+        if _consumed("status" if k == 0 else "", _plain(lines[n - start]), x, names):
+            drop.add(n - start)
+    if section and all(n - start in drop for n in content):
+        drop.update(n - start for n in section)
+    block: list[int] = []
+    for i in range(len(lines) + 1):
+        if i < len(lines) and lines[i].strip():
+            block.append(i)
+            continue
+        rest = [j for j in block if j not in drop]
+        quote_only = all(_QUOTE_ONLY.fullmatch(lines[j]) for j in rest)
+        table_head = (
+            rest == block[:2]
+            and len(rest) == 2
+            and lines[rest[0]].lstrip().startswith("|")
+            and _TABLE_RULE.fullmatch(lines[rest[1]])
+        )
+        if rest != block and (quote_only or table_head):
+            drop.update(rest)
+        block = []
+    h1 = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+    if h1 is not None and x.title and lines[h1][2:].strip() != x.title:
+        ending = lines[h1][len(lines[h1].rstrip("\r\n")) :]
+        lines[h1] = f"# {x.title}{ending}"
+    out: list[str] = []
+    removed: list[tuple[int, str]] = []
+    skip_blank = trailing = False
+    for i, line in enumerate(lines):
+        if i in drop:
+            if line.strip():
+                removed.append((i + start, line.rstrip("\r\n")))
+            skip_blank = not out or not out[-1].strip()
+            trailing = True
+            continue
+        if skip_blank and not line.strip():
+            continue
+        skip_blank = trailing = False
+        out.append(line)
+    if trailing:
+        while out and not out[-1].strip():
+            out.pop()
+    return "".join(out), removed
+
+
 def _status(value: str) -> tuple[Status | None, str, int]:
     """The native status of a status value, its first word and where that word ends."""
     match = _WORD.search(value)
@@ -297,7 +421,7 @@ def extract(
     names = names or {}
     front, raw, body, start = _split(text)
     h1 = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), "")
-    header, status_lines = _sections(body, start)
+    header, status_lines, section = _sections(body, start)
     raw_pairs = [(n, key, value) for n, line in raw for key, value in _raw_pairs(line)]
     pairs = raw_pairs + [(n, key, value) for n, line in header for key, value in _pairs(line)]
     meta = front
@@ -427,4 +551,5 @@ def extract(
         else:
             meta.pop(name, None)
     x.amended_by = sorted(amended_by)
+    x.converted, x.removed = _convert(body, start, header, section, x, names)
     return x

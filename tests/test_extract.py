@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from adrinaline.extract import extract, native_shaped
+from adrinaline.model import STORED_RELATIONS
 
 D = dt.date
 GIT_DAY = D(2024, 1, 2)
@@ -373,6 +374,85 @@ def test_date_named_file_takes_its_date_and_resolves_links_through_names():
     names = {"20210101-b.md": 2, "20210301-c.md": 3}
     x = extract(Path("d/20210301-c.md"), text, dict, names)
     assert x.number == 3 and x.meta["superseded-by"] == [2]
+
+
+@pytest.mark.parametrize(
+    ("case", "converted"),
+    [
+        ("adr-tools", "# Use a queue\n\n## Context\n\nText.\n"),
+        ("adr-tools-superseded", "# Use files\n"),
+        ("madr2", "# Use a cache\n\n## Context and Problem Statement\n\nText.\n"),
+        ("crlf", "# Use a cache\r\n\r\n## Context and Problem Statement\r\n\r\nText.\r\n"),
+        ("log4brains-template", "# Use Z\n\n## Context\n"),
+        ("status-section-with-date", "# Use a port\n\n### Context\nText.\n"),
+        ("invalid-yaml-frontmatter", "\n# Even spacing\n\n## Context\n"),
+        ("blockquote-header", "\n# Data store\n\n## Context\n"),
+        ("table", "# Use T\n\n## Context\n"),
+        (
+            "compound-status",
+            "# Use a gateway\n\nStatus: accepted; context amended by 0008 (gateway change); "
+            "amended by 0011 (masking)\n\n## Context\n",
+        ),
+        (
+            "related-links-with-asides",
+            "# Map roles\n\n- **Related:** [ADR-0008](./0008-a.md) (team model), "
+            "[ADR-0009](./0009-b.md) (theming), [ROADMAP.md](../../ROADMAP.md)\n\n## Context\n",
+        ),
+        (
+            "amended-by-bullet",
+            "# Prebuilt store\n\n- **Amended by [ADR 0061](0061-full.md):** the manifest becomes\n"
+            "  multi-catalog.\n\n## Context\n",
+        ),
+    ],
+)
+def test_converted_body(case, converted):
+    name, text, *_ = CASES[case]
+    assert run(name, text, {name: GIT_DAY}).converted == converted
+
+
+def test_removed_lines_carry_file_line_numbers():
+    name, text, *_ = CASES["blockquote-header"]
+    assert [n for n, _ in run(name, text).removed] == [14, 15, 16]
+
+
+FIELDS = ("status", "date", "decision-makers", "tags", *STORED_RELATIONS)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_removed_lines_are_rebuilt_from_the_frontmatter(case):  # design criterion 43
+    name, text, *_ = CASES[case]
+    x = run(name, text, {name: GIT_DAY})
+    again = run(name, "# T\n\n" + "\n".join(line for _, line in x.removed) + "\n")
+    for key in FIELDS:
+        if key in again.meta:
+            assert again.meta[key] == x.meta[key], key
+    assert set(again.amended_by) <= set(x.amended_by)
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        (  # a conflict: frontmatter wins, the line's value would be lost
+            "---\nstatus: accepted\ndate: 2020-01-01\n---\n# T\n\n- Status: Draft\n",
+            "- Status: Draft",
+        ),
+        (
+            "# T\n\n| Key | Value | Note |\n|---|---|---|\n| Status | Accepted | why |\n"
+            "| Date | 2020-01-01 | |\n",
+            "| Status | Accepted | why |",
+        ),
+        ("# T\n\n- Status: Accepted\n- Date: 2020-01-01\n- Tags: a\n  b\n", "- Tags: a"),
+        (
+            "# T\n\n- Status: Accepted — its registry choice is superseded by ADR 0018\n"
+            "- Date: 2020-01-01\n",
+            "- Status: Accepted — its registry choice is superseded by ADR 0018",
+        ),
+    ],
+)
+def test_lines_holding_more_than_the_frontmatter_stay(text, line):
+    x = run("0001-t.md", text, {"0001-t.md": GIT_DAY})
+    assert line not in {removed for _, removed in x.removed}
+    assert line in x.converted
 
 
 def test_deprecated_superseded_by_is_a_full_replacement():
