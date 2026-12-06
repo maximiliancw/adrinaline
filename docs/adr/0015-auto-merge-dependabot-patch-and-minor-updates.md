@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-06
 scope: [.github/dependabot.yml, .github/workflows/dependabot-automerge.yml]
 relates-to: [6, 7]
