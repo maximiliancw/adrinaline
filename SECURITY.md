@@ -24,7 +24,7 @@ Each GitHub Release also includes a CycloneDX SBOM (`sbom.cdx.json`) of the runt
 The `main` branch is covered by an active repository ruleset with no bypass actors:
 
 - Changes land only through a pull request, merged by rebase.
-- The status checks `test (ubuntu-latest)`, `test (macos-latest)`, `lint` and `docs` must pass, and the branch must be up to date with `main` before merging.
+- The status checks `test (ubuntu-latest)`, `test (macos-latest)`, `lint`, `docs` and `dependency-review` must pass, and the branch must be up to date with `main` before merging.
 - History stays linear.
 - Deleting the branch and force-pushing to it are blocked.
 - Each release needs the maintainer's approval in the `release` environment.
