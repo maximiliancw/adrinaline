@@ -13,11 +13,17 @@ permissions:
 
 concurrency:
   group: release
-  cancel-in-progress: true  # a release takes ~17 min (approval wait); a newer push must supersede the in-flight run, not queue behind it
+  # Never cancel a release: the tag job may already have pushed the tag, and a
+  # cancelled publish leaves a tag with no package and no GitHub Release. GitHub
+  # keeps only one pending run per group, so a newer push supersedes an older
+  # *pending* run; a queued run whose commits warrant no bump exits after build
+  # without reaching the approval gate.
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       tag: ${{ steps.next.outputs.tag }}
     steps:
@@ -73,6 +79,7 @@ jobs:
     if: needs.build.outputs.tag
     runs-on: ubuntu-latest
     environment: release  # required reviewer: the maintainer approves here
+    timeout-minutes: 5
     permissions:
       contents: write
     outputs:
@@ -86,6 +93,7 @@ jobs:
   publish:
     needs: tag
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: pypi  # trusted publisher; deployments limited to main
     permissions:
       id-token: write
@@ -123,6 +131,7 @@ jobs:
   github-release:
     needs: [tag, publish]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
@@ -135,4 +144,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file notes.md sbom.cdx.json provenance.sigstore.json
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md sbom.cdx.json provenance.sigstore.json
