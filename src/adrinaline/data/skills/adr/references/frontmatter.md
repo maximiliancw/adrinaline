@@ -75,6 +75,8 @@ stdout is exactly one JSON document.
 
 ## Check codes
 
+Each finding in `adr check --json` carries `code`, `severity`, `path`, `message` and, when a repair exists, `fix` — a pasteable command or one actionable sentence. `fix` is advice; `adr check` never runs it.
+
 | Code | Severity |
 |---|---|
 | `bad-filename` | warning |

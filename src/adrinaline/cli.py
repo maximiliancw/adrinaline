@@ -31,6 +31,7 @@ from adrinaline.output import (
     Out,
     adr_dict,
     error,
+    finding_row,
     github_annotation,
     gitlab_report,
 )
@@ -530,7 +531,8 @@ def cmd_check(ctx: Ctx) -> int:
         ctx.args.strict and any(f.severity != "note" for f in findings)
     )
     rows = [
-        asdict(f) | {"path": ctx.out.rel(Path(f.path)) if Path(f.path).is_absolute() else f.path}
+        finding_row(f)
+        | {"path": ctx.out.rel(Path(f.path)) if Path(f.path).is_absolute() else f.path}
         for f in findings
     ]
     # CI reports are the payload, so -q does not silence them.
@@ -543,7 +545,7 @@ def cmd_check(ctx: Ctx) -> int:
         lines = [f"fixed {r['code']} {r['path']}: {r['message']}" for r in fixed_rows]
         lines += [
             f"{ctx.out.paint(r['severity'], SEVERITY_STYLE[r['severity']])}: "
-            f"{r['code']}: {r['message']}"
+            f"{r['code']}: {r['message']}" + (f"\n  fix: {r['fix']}" if r.get("fix") else "")
             for r in rows
         ]
         text = "\n".join(lines) or ctx.out.paint("ok", "green")
@@ -659,7 +661,7 @@ def cmd_prime(ctx: Ctx) -> None:
         "foreign": b.foreign,
         "in_force": rows(b.shown),
         "omitted": b.omitted,
-        "needs_review": [asdict(f) | {"path": ctx.out.rel(Path(f.path))} for f in b.review],
+        "needs_review": [finding_row(f) | {"path": ctx.out.rel(Path(f.path))} for f in b.review],
         "proposed": rows(b.proposed),
         "rules": prime.RULES,
     }

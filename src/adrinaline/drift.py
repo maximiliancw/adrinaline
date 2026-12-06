@@ -60,6 +60,7 @@ def review_findings(
             str(adr.path),
             f"{adr.id} {adr.title}: review-by {adr.review_by} has passed; "
             f"run `adr review {adr.number}` after revisiting it",
+            f"run `adr review {adr.number} --until DATE` to set the next review date",
         )
         for adr in adrs
         if adr.review_by and adr.review_by < today
@@ -72,6 +73,7 @@ def review_findings(
                 str(d.adr.path),
                 f"{d.adr.id} {d.adr.title}: {len(d.commits)} commits touched its scope since "
                 f"{d.adr.baseline}; run `adr review {d.adr.number}` after revisiting it",
+                f"adr review {d.adr.number}",
             )
             for d in drifts
             if len(d.commits) >= threshold

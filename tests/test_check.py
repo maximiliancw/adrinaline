@@ -176,6 +176,21 @@ CLI_CASES = {
     ),
 }
 
+# Every repairable code and its agreed `fix` advice (issue #87). Codes absent here must carry
+# no `fix` key at all.
+FIXES = {
+    "asymmetric-relation": "adr check --fix",
+    "status-mismatch": "adr check --fix",
+    "unknown-relation-key": "adr check --fix",
+    "no-template": "adr check --fix",
+    "stale-skill": "adr skill --install .claude/skills/adr",
+    "review-overdue": "run `adr review 2 --until DATE` to set the next review date",
+    "stale-decision": "adr review 2",
+    "foreign-format": "adr import",
+    "self-relation": "adr unlink 2 relates-to 2",
+    "cycle": "adr unlink 2 depends-on 3",
+}
+
 
 def test_stale_skill_only_for_an_older_installed_version(initialized):
     assert initialized.adr("skill", "--install", ".agents/skills/adr").code == 0
@@ -216,6 +231,50 @@ def test_every_check_code_is_reported_by_the_cli(initialized, code):  # AC10
     assert (code, severity) in {(f["code"], f["severity"]) for f in result.json()["findings"]}
 
 
+@pytest.mark.parametrize("code", CLI_CASES)
+def test_every_repairable_code_carries_a_fix(initialized, code):  # issue #87
+    CLI_CASES[code](initialized)
+    args = {
+        "scoped-change": ("--diff", "HEAD"),
+        "uncited-change": ("--diff", "base"),
+        "exempt-change": ("--diff", "base"),
+    }.get(code, ())
+    findings = [
+        f for f in initialized.adr("check", *args, "--json").json()["findings"] if f["code"] == code
+    ]
+    assert findings
+    for finding in findings:
+        if code == "dangling-relation":
+            # no command can repair a missing target: `adr unlink` would fail with not-found
+            fix = finding["fix"]
+            assert not fix.startswith("adr ")
+            assert "depends-on" in fix and "0007" in fix
+        elif code == "duplicate-number":
+            # one finding per file; the renumber must name the slug, not the number
+            assert finding["fix"] in {"adr renumber x --to 3", "adr renumber y --to 3"}
+        elif code in FIXES:
+            assert finding["fix"] == FIXES[code]
+        else:
+            assert "fix" not in finding
+
+
+def test_check_json_omits_an_absent_fix(initialized):  # issue #87
+    CLI_CASES["bad-status"](initialized)
+    finding = next(
+        f
+        for f in initialized.adr("check", "--json").json()["findings"]
+        if f["code"] == "bad-status"
+    )
+    assert "fix" not in finding
+
+
+def test_check_text_prints_the_fix_line(initialized):  # issue #87
+    CLI_CASES["status-mismatch"](initialized)
+    lines = initialized.adr("check").out.splitlines()
+    index = next(i for i, line in enumerate(lines) if "status-mismatch" in line)
+    assert lines[index + 1] == "  fix: adr check --fix"
+
+
 def test_check_json_shape(initialized):  # AC10
     assert initialized.adr("check", "--json").json() == {"ok": True, "findings": []}
     initialized.write_adr(3, "x", depends_on=[7])  # one error, one warning
@@ -223,7 +282,8 @@ def test_check_json_shape(initialized):  # AC10
     assert set(data) == {"ok", "findings"} and data["ok"] is False
     assert {f["severity"] for f in data["findings"]} == {"error", "warning"}
     for finding in data["findings"]:
-        assert set(finding) == {"code", "severity", "path", "message"}
+        assert set(finding) <= {"code", "severity", "path", "message", "fix"}
+        assert {"code", "severity", "path", "message"} <= set(finding)
         assert all(isinstance(v, str) for v in finding.values())
 
 

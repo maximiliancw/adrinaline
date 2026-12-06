@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from adrinaline import __version__, drift
 from adrinaline.git import Commit
 from adrinaline.graph import ACYCLIC, AdrGraph
-from adrinaline.model import STORED_RELATIONS, Adr, Finding, Status
+from adrinaline.model import LINKABLE, STORED_RELATIONS, Adr, Finding, Status
 from adrinaline.repo import AdrSet
 
 SNAKE_KEYS = {
@@ -31,6 +31,7 @@ def _duplicates(s: AdrSet) -> list[Finding]:
             "error",
             str(adr.path),
             f"{adr.id} is used by {', '.join(a.path.name for a in group)}; fix with `adr renumber`",
+            f"adr renumber {adr.slug} --to {max(s.numbers, default=0) + 1}",
         )
         for group in groups.values()
         if len(group) > 1
@@ -65,7 +66,17 @@ def _relations(s: AdrSet, graph: AdrGraph) -> list[Finding]:
         for name in STORED_RELATIONS:
             for n in adr.relations[name]:
                 if n == adr.number:
-                    found.append(Finding("self-relation", "error", path, f"{adr.id} {name} itself"))
+                    found.append(
+                        Finding(
+                            "self-relation",
+                            "error",
+                            path,
+                            f"{adr.id} {name} itself",
+                            f"adr unlink {adr.number} {name} {n}"
+                            if name in LINKABLE
+                            else f"remove the `{name} {n:04d}` entry from the frontmatter by hand",
+                        )
+                    )
                 elif n not in graph.nodes:
                     found.append(
                         Finding(
@@ -73,6 +84,7 @@ def _relations(s: AdrSet, graph: AdrGraph) -> list[Finding]:
                             "error",
                             path,
                             f"{adr.id} {name} {n:04d}, which does not exist",
+                            f"remove the `{name} {n:04d}` entry from the frontmatter by hand",
                         )
                     )
         for name, inverse in (("supersedes", "superseded-by"), ("superseded-by", "supersedes")):
@@ -90,6 +102,7 @@ def _relations(s: AdrSet, graph: AdrGraph) -> list[Finding]:
                             path,
                             f"{adr.id} {name} {other.id}, but {other.id} has no "
                             f"{inverse}: [{adr.number}]",
+                            "adr check --fix",
                         )
                     )
         if bool(adr.relations["superseded-by"]) != (adr.status is Status.SUPERSEDED):
@@ -100,12 +113,23 @@ def _relations(s: AdrSet, graph: AdrGraph) -> list[Finding]:
                     path,
                     f"{adr.id}: status {adr.status} does not match superseded-by "
                     f"{adr.relations['superseded-by']}",
+                    "adr check --fix",
                 )
             )
     for relation in ACYCLIC:
         if cycle := graph.cycle(relation):
             chain = " -> ".join(f"{n:04d}" for n in cycle)
-            found.append(Finding("cycle", "error", "", f"{relation} cycle: {chain}"))
+            found.append(
+                Finding(
+                    "cycle",
+                    "error",
+                    "",
+                    f"{relation} cycle: {chain}",
+                    f"adr unlink {cycle[0]} {relation} {cycle[1]}"
+                    if relation in LINKABLE
+                    else f"remove one `{relation}` edge of the cycle from the frontmatter by hand",
+                )
+            )
     return found
 
 
@@ -116,6 +140,7 @@ def _unknown_keys(s: AdrSet) -> list[Finding]:
             "warning",
             str(adr.path),
             f"`{key}` is ignored; use `{key.replace('_', '-')}`",
+            "adr check --fix",
         )
         for adr in s.adrs
         for key in adr.meta
@@ -205,6 +230,7 @@ def _stale_skills(skills: dict[str, str | None]) -> list[Finding]:
             f"{d}/SKILL.md",
             f"installed skill is version {version or 'unknown'}, adr is {__version__}; "
             f"reinstall with `adr skill --install {d}`",
+            f"adr skill --install {d}",
         )
         for d, version in skills.items()
         # "{version}" unfilled: installed by `npx skills` or the plugin, which update it themselves
@@ -262,6 +288,12 @@ def run_checks(
     ]
     if not template_exists:
         findings.append(
-            Finding("no-template", "warning", "", "template is missing; `adr init` recreates it")
+            Finding(
+                "no-template",
+                "warning",
+                "",
+                "template is missing; `adr init` recreates it",
+                "adr check --fix",
+            )
         )
     return sorted(findings, key=lambda f: (f.path, f.code))

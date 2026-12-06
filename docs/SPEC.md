@@ -570,38 +570,40 @@ paths as one JSON document.
 ## 11. Validation (`adr check`)
 
 Each finding has a stable `code`, a `severity` (`error`, `warning` or
-`note`), a `path` (repository-relative, empty for set-wide findings) and a
-`message`. Notes inform only: they never affect the exit code, not even with
-`--strict`.
+`note`), a `path` (repository-relative, empty for set-wide findings), a
+`message` and an optional `fix`: a pasteable command or one actionable
+sentence, omitted when no repair exists. `fix` is advice only — `adr check`
+never executes it. Notes inform only: they never affect the exit code, not
+even with `--strict`.
 
-| Code | Severity | Condition |
-|---|---|---|
-| `bad-filename` | warning | File in the ADR dir that is not an ADR: it is not `.md`, or no number can be found for it (§4) |
-| `no-frontmatter` | error | Missing or unparsable YAML frontmatter, and the file cannot be read as a foreign ADR either (§4); the message names what extraction could not resolve, with line numbers, and asks for the missing frontmatter by hand |
-| `missing-field` | error | `status` or `date` missing |
-| `bad-field` | error | A known key has the wrong type (for example a relation that is not a list of numbers) |
-| `bad-status` | error | Status not in the allowed set |
-| `bad-date` | error | `date`, `review-by` or `reviewed` not an ISO date |
-| `no-title` | error | No `# ` heading |
-| `duplicate-number` | error | Two files share a number |
-| `dangling-relation` | error | Relation points to a non-existent number |
-| `asymmetric-relation` | error | `supersedes` and `superseded-by` disagree |
-| `self-relation` | error | ADR relates to itself |
-| `cycle` | error | Cycle in `supersedes` or `depends-on` |
-| `status-mismatch` | error | `superseded-by` set but status ≠ `superseded`, or vice versa |
-| `number-gap` | warning | A number between 1 and the maximum is missing and not present on any local branch or remote-tracking ref other than the current one (§10; refs are not consulted with `--at`); one finding per run of missing numbers |
-| `no-template` | warning | `.template.md` missing |
-| `bad-scope` | error | `scope` is not a list of relative glob strings |
-| `unknown-relation-key` | warning | Frontmatter uses a snake_case key (`superseded_by`, `depends_on`, `relates_to`, `review_by`, `revisit_if`); the hyphenated key is meant |
-| `scope-matches-nothing` | warning | A `scope` glob matches no tracked or untracked, non-ignored file (`git ls-files --cached --others --exclude-standard`; with `--at`, the files at that revision) |
-| `scoped-change` | warning | With `--diff` only: a changed file is governed by an ADR in force, unless it has no uncommitted change, at least one commit in `REF..HEAD` touched it, and every such commit cites an ADR governing that file or carries `ADR-Exempt:` (§13) |
-| `uncited-change` | warning | With `--diff` only: a commit in `REF..HEAD` touches a file governed by an ADR in force, its `ADR:` trailers name none of the ADRs governing the files it touched, and it has no `ADR-Exempt:` trailer. Path is the first governed file; the message names the short hash, subject, governing ADRs and the trailer to add |
-| `exempt-change` | note | With `--diff` only: such a commit cites none of its governing ADRs but carries `ADR-Exempt:`; the message names the short hash, subject and reason |
-| `review-overdue` | warning | An ADR in force has a `review-by` before today; the message names the date and `adr review N` |
-| `stale-decision` | warning | Only when `drift-commits` (§5) is above 0 and there is a git repository: an ADR in force has churn (§8) of at least `drift-commits` commits; the message names the count, the baseline and `adr review N` |
-| `stale-skill` | warning | A `SKILL.md` in `.claude/skills/adr`, `.agents/skills/adr`, `.cursor/skills/adr` or `.github/skills/adr` at the git root (or current directory) has no `metadata.version` or one whose release (its leading numeric segments, so `0.3.1.dev16+gabc` counts as `0.3.1`) differs from the running `adr`'s; a `metadata.version` of `"{version}"` (left unfilled by `npx skills add` and the Claude Code plugin, whose own update commands refresh the skill) gives no finding; path is that `SKILL.md`, the message names both versions and `adr skill --install DIR`. No installed skill, no finding |
-| `foreign-format` | warning | An ADR in a foreign format (§4, "Foreign ADRs"): read-only until `adr import` converts it; the message names the ADR and `adr import` (the whole set, no number) |
-| `conflict` | warning | A foreign ADR gives `status`, `date`, `decision-makers` or `tags` twice with different values (§4); the first source wins; the message names both |
+| Code | Severity | Condition | Fix |
+|---|---|---|---|
+| `bad-filename` | warning | File in the ADR dir that is not an ADR: it is not `.md`, or no number can be found for it (§4) | — |
+| `no-frontmatter` | error | Missing or unparsable YAML frontmatter, and the file cannot be read as a foreign ADR either (§4); the message names what extraction could not resolve, with line numbers, and asks for the missing frontmatter by hand | — |
+| `missing-field` | error | `status` or `date` missing | — |
+| `bad-field` | error | A known key has the wrong type (for example a relation that is not a list of numbers) | — |
+| `bad-status` | error | Status not in the allowed set | — |
+| `bad-date` | error | `date`, `review-by` or `reviewed` not an ISO date | — |
+| `no-title` | error | No `# ` heading | — |
+| `duplicate-number` | error | Two files share a number | `adr renumber REF --to N` |
+| `dangling-relation` | error | Relation points to a non-existent number | remove the entry by hand |
+| `asymmetric-relation` | error | `supersedes` and `superseded-by` disagree | `adr check --fix` |
+| `self-relation` | error | ADR relates to itself | `adr unlink REF REL REF`; remove the entry by hand for `supersedes` |
+| `cycle` | error | Cycle in `supersedes` or `depends-on` | `adr unlink REF REL REF`; remove the edge by hand for `supersedes` |
+| `status-mismatch` | error | `superseded-by` set but status ≠ `superseded`, or vice versa | `adr check --fix` |
+| `number-gap` | warning | A number between 1 and the maximum is missing and not present on any local branch or remote-tracking ref other than the current one (§10; refs are not consulted with `--at`); one finding per run of missing numbers | — |
+| `no-template` | warning | `.template.md` missing | `adr check --fix` |
+| `bad-scope` | error | `scope` is not a list of relative glob strings | — |
+| `unknown-relation-key` | warning | Frontmatter uses a snake_case key (`superseded_by`, `depends_on`, `relates_to`, `review_by`, `revisit_if`); the hyphenated key is meant | `adr check --fix` |
+| `scope-matches-nothing` | warning | A `scope` glob matches no tracked or untracked, non-ignored file (`git ls-files --cached --others --exclude-standard`; with `--at`, the files at that revision) | — |
+| `scoped-change` | warning | With `--diff` only: a changed file is governed by an ADR in force, unless it has no uncommitted change, at least one commit in `REF..HEAD` touched it, and every such commit cites an ADR governing that file or carries `ADR-Exempt:` (§13) | — |
+| `uncited-change` | warning | With `--diff` only: a commit in `REF..HEAD` touches a file governed by an ADR in force, its `ADR:` trailers name none of the ADRs governing the files it touched, and it has no `ADR-Exempt:` trailer. Path is the first governed file; the message names the short hash, subject, governing ADRs and the trailer to add | — |
+| `exempt-change` | note | With `--diff` only: such a commit cites none of its governing ADRs but carries `ADR-Exempt:`; the message names the short hash, subject and reason | — |
+| `review-overdue` | warning | An ADR in force has a `review-by` before today; the message names the date and `adr review N` | `adr review N --until DATE` |
+| `stale-decision` | warning | Only when `drift-commits` (§5) is above 0 and there is a git repository: an ADR in force has churn (§8) of at least `drift-commits` commits; the message names the count, the baseline and `adr review N` | `adr review N` |
+| `stale-skill` | warning | A `SKILL.md` in `.claude/skills/adr`, `.agents/skills/adr`, `.cursor/skills/adr` or `.github/skills/adr` at the git root (or current directory) has no `metadata.version` or one whose release (its leading numeric segments, so `0.3.1.dev16+gabc` counts as `0.3.1`) differs from the running `adr`'s; a `metadata.version` of `"{version}"` (left unfilled by `npx skills add` and the Claude Code plugin, whose own update commands refresh the skill) gives no finding; path is that `SKILL.md`, the message names both versions and `adr skill --install DIR`. No installed skill, no finding | `adr skill --install DIR` |
+| `foreign-format` | warning | An ADR in a foreign format (§4, "Foreign ADRs"): read-only until `adr import` converts it; the message names the ADR and `adr import` (the whole set, no number) | `adr import` |
+| `conflict` | warning | A foreign ADR gives `status`, `date`, `decision-makers` or `tags` twice with different values (§4); the first source wins; the message names both | — |
 
 A file that carries a number but cannot be read as an ADR (§4, "Broken") is reported at `error`
 severity with the code the native parse gives for it (`no-frontmatter`, `missing-field`,

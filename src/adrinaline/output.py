@@ -3,10 +3,11 @@
 import hashlib
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from adrinaline.model import STORED_RELATIONS, Adr, AdrError, Status
+from adrinaline.model import STORED_RELATIONS, Adr, AdrError, Finding, Status
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -105,6 +106,11 @@ class Out:
     def note(self, text: str) -> None:
         if not self.quiet:
             print(text, file=sys.stderr)
+
+
+def finding_row(f: Finding) -> dict[str, Any]:
+    """A finding as a JSON object; `fix` is omitted when absent, never null."""
+    return {k: v for k, v in asdict(f).items() if v is not None}
 
 
 def adr_dict(

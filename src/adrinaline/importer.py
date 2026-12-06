@@ -1,7 +1,7 @@
 """`adr import`: convert every foreign ADR to the native format (SPEC §4, "Importing")."""
 
 import datetime as dt
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +9,7 @@ from adrinaline import git, repo
 from adrinaline.check import run_checks
 from adrinaline.frontmatter import render
 from adrinaline.model import STORED_RELATIONS, Finding, Status
-from adrinaline.output import Out
+from adrinaline.output import Out, finding_row
 
 
 @dataclass
@@ -151,7 +151,7 @@ def as_json(p: Plan, out: Out, written: bool) -> dict:
         "completed": [c | {"path": rel(c["path"])} for c in p.completed],
         "links": [link | {"path": rel(link["path"])} for link in p.links],
         "external_links": p.external_links,
-        "blockers": [asdict(b) | {"path": _rel(out, b.path)} for b in p.blockers],
+        "blockers": [finding_row(b) | {"path": _rel(out, b.path)} for b in p.blockers],
     }
 
 

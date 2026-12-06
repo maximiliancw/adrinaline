@@ -95,6 +95,7 @@ class Finding:
     severity: str  # "error", "warning" or "note"
     path: str
     message: str
+    fix: str | None = None  # a pasteable command or one actionable sentence; advice only
 
 
 class Frontmatter(BaseModel):

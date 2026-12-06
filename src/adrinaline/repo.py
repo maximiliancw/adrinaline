@@ -270,6 +270,7 @@ def parse_all(
                 str(path),
                 f"{adr.id} is in a foreign format and read-only; `adr import` converts it"
                 + (" and fixes its provisional number" if adr.provisional else ""),
+                "adr import",
             )
         )
         problems += [
