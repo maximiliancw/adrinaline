@@ -25,7 +25,7 @@ jobs:
         with:
           fetch-depth: 0  # cz check reads the PR's commits
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The commit-stage hooks of prek.toml: hygiene, ruff, ty, adr check, zizmor.
       - run: uv run prek run --all-files --show-diff-on-failure
       - run: uv run cz check --rev-range "origin/$BASE_REF..HEAD"
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run --group docs zensical build --clean --strict
 
   test:
@@ -60,7 +60,7 @@ jobs:
         with:
           fetch-depth: 0  # hatch-vcs and the git tests need tags and history
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run pytest -q --cov
       - if: matrix.os == 'ubuntu-latest'
         run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
