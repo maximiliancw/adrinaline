@@ -57,9 +57,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh pr list --repo "$GITHUB_REPOSITORY" --state open \
-              --json number,mergeStateStatus,author \
-              --jq '.[] | select(.author.login == "app/dependabot" and .mergeStateStatus == "BEHIND") | .number' |
+              --json number,author \
+              --jq '.[] | select(.author.login == "app/dependabot") | .number' |
           while read -r pr; do
-            echo "rebasing #$pr"
-            gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY" --rebase
+            # Not filtered on mergeStateStatus: GitHub reports UNKNOWN while it
+            # computes the status, which silently skipped pull requests. The
+            # update fails harmlessly when the branch is already up to date.
+            gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY" --rebase ||
+              echo "#$pr already up to date"
           done
