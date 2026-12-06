@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-from adrinaline import __version__, drift, fix, git, importer, prime, repo
+from adrinaline import __version__, drift, fix, git, importer, instructions, prime, repo
 from adrinaline.check import run_checks
 from adrinaline.frontmatter import FrontmatterError, flow, render, split
 from adrinaline.graph import (
@@ -24,7 +24,7 @@ from adrinaline.graph import (
     render_mermaid,
     render_text,
 )
-from adrinaline.model import LINKABLE, Adr, AdrError, Status
+from adrinaline.model import LINKABLE, Adr, AdrError, Finding, Status
 from adrinaline.output import (
     EXIT_FINDINGS,
     EXIT_OK,
@@ -36,7 +36,7 @@ from adrinaline.output import (
     gitlab_report,
 )
 
-AGENT_HINT = "Agents: run `adr prime` first. Every command accepts --json."
+AGENT_HINT = "Agents: run `adr prime` first, then `adr instructions`. Every command accepts --json."
 PRIME_LINE = "Run `adr prime` at the start of every session and follow the ADRs it lists."
 SKILL_FILES = ("SKILL.md", "references/frontmatter.md")
 # Skill dir -> files that show an agent reads it. Codex, Cursor and Copilot read .agents/skills.
@@ -642,14 +642,19 @@ def cmd_drift(ctx: Ctx) -> None:
     ctx.out.result(data, "\n".join(lines) or "nothing to track")
 
 
+def _review(ctx: Ctx, graph: AdrGraph) -> list[Finding]:
+    """The `review-overdue` and `stale-decision` findings for the ADRs in force."""
+    in_force = graph.in_force()
+    drifts = drift.compute(in_force, _commits(ctx, in_force))
+    return drift.review_findings(in_force, drifts, today(), ctx.loc.drift_commits)
+
+
 def cmd_prime(ctx: Ctx) -> None:
     graph = AdrGraph(ctx.load().adrs)
     root = ctx.loc.root
     at = getattr(ctx.args, "at", None)
     changed = git.working_changes(root) if root and at is None else []
-    in_force = graph.in_force()
-    drifts = drift.compute(in_force, _commits(ctx, in_force))
-    review = drift.review_findings(in_force, drifts, today(), ctx.loc.drift_commits)
+    review = _review(ctx, graph)
     b = prime.briefing(graph, ctx.out.rel(ctx.loc.dir), changed, ctx.args.budget, review)
 
     def rows(adrs: list[Adr]) -> list[dict]:
@@ -663,9 +668,77 @@ def cmd_prime(ctx: Ctx) -> None:
         "omitted": b.omitted,
         "needs_review": [finding_row(f) | {"path": ctx.out.rel(Path(f.path))} for f in b.review],
         "proposed": rows(b.proposed),
-        "rules": prime.RULES,
+        "rules": prime.RULES_TEXT,
     }
     ctx.out.result(data, b.markdown)
+
+
+def _lowest_proposed(graph: AdrGraph) -> Adr:
+    proposed = [adr for adr in graph.adrs if adr.status is Status.PROPOSED and adr.native]
+    if not proposed:
+        raise AdrError("not-found", "no proposed ADR to accept")
+    return min(proposed, key=lambda adr: adr.number)
+
+
+def _review_target(graph: AdrGraph, review: list[Finding]) -> Adr:
+    by_path = {str(adr.path): adr for adr in graph.in_force() if adr.native}
+    for finding in review:
+        if finding.path in by_path:
+            return by_path[finding.path]
+    raise AdrError("not-found", "no ADR needs review")
+
+
+def cmd_instructions(ctx: Ctx) -> None:
+    """Print the next step and how to take it: `init`, `new`, `accept` or `review`.
+
+    Without ACTION the state decides (ADR 0016): no ADR directory means `init`; a proposed ADR
+    in a dirty tree means `accept`; an overdue or stale ADR governing a changed path means
+    `review`; otherwise `new`. REF names the ADR to `accept` or `review`.
+    """
+    loc, args = ctx.loc, ctx.args
+    graph = AdrGraph(ctx.load().adrs) if loc.dir.is_dir() else None
+    if graph is None and args.action in ("new", "accept", "review"):
+        raise repo.no_dir(loc)
+    changed = git.working_changes(loc.root) if loc.root else []
+    review = _review(ctx, graph) if graph is not None else []
+    action, target = args.action, None
+    if args.ref:
+        assert graph is not None
+        target = repo.resolve(graph.adrs, args.ref)
+        if action == "accept" and target.status is not Status.PROPOSED:
+            raise AdrError(
+                "invalid-transition",
+                f"{target.id} is {target.status}; only proposed ADRs can be accepted",
+                current=target.status.value,
+                requested=Status.ACCEPTED.value,
+            )
+    if action is None:
+        action, target = instructions.decide(graph, changed, review)
+    elif action == "accept" and target is None:
+        assert graph is not None
+        target = _lowest_proposed(graph)
+    elif action == "review" and target is None:
+        assert graph is not None
+        target = _review_target(graph, review)
+    number = repo.next_number(loc)[0] if graph is not None else 1
+    template = repo.template_text(loc) if graph is not None else ""
+    rules = [*prime.RULES, *loc.rules]
+    ins = instructions.plan(action, target, graph, changed, rules, template, number)
+    data: dict = {
+        "action": ins.action,
+        "command": ins.command,
+        "in_force": [
+            adr_dict(adr, ctx.out, relations=graph.related(adr.number) if graph else {})
+            for adr in ins.in_force
+        ],
+        "rules": ins.rules,
+        "next_steps": ins.next_steps,
+    }
+    if ins.template is not None:
+        data["template"] = ins.template
+    if ins.number is not None:
+        data["number"] = ins.number
+    ctx.out.result(data, instructions.render(ins))
 
 
 def cmd_renumber(ctx: Ctx) -> None:
@@ -849,6 +922,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--budget", type=non_negative, metavar="N", help="limit decisions in force to about N words"
     )
 
+    p = add("instructions", cmd_instructions, "print the next step and how to take it")
+    p.add_argument("action", nargs="?", choices=("init", "new", "accept", "review"))
+    p.add_argument("ref", nargs="?", metavar="REF", help="the ADR to accept or review")
+
     p = add("skill", cmd_skill, "print the bundled agent skill (SKILL.md)")
     p.add_argument(
         "--install", type=Path, metavar="DIR", help="write the skill and references into DIR"
@@ -887,6 +964,8 @@ def main(
         parser.error("--write cannot be combined with --at")
     if args.func is cmd_new and args.title is None and not _prompting(args):
         parser.error("the following arguments are required: title")
+    if args.func is cmd_instructions and args.ref and args.action not in ("accept", "review"):
+        parser.error("REF needs `accept` or `review`")
     cwd = (cwd or Path.cwd()).resolve()
     env = os.environ if env is None else env
     try:

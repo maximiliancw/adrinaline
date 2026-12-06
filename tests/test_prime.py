@@ -112,7 +112,7 @@ def test_briefing_needs_review_section():
         < b.markdown.index("## Proposed")
     )
     assert "## Needs review" not in prime.briefing(g, "docs/adr", []).markdown
-    assert "adr review N" in prime.RULES
+    assert any("adr review N" in rule for rule in prime.RULES)
 
 
 def test_prime_cli_needs_review(initialized):  # AC28

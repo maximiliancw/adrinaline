@@ -416,10 +416,12 @@ by steps 1–3, else `<git root or cwd>/docs/adr`.
 
 The configuration file found in step 2 (`.adrinaline.toml` or
 `[tool.adrinaline]`) may also set `template` (path to the template, relative
-to that file, default `<dir>/.template.md`) and `drift-commits` (integer,
+to that file, default `<dir>/.template.md`), `drift-commits` (integer,
 default `0`: the churn at which `check` reports `stale-decision`, §11; `0`
-disables the warning). There is no other configuration. An unreadable or
-mistyped configuration fails with `bad-config`.
+disables the warning) and `rules` (list of strings, default `[]`: project
+rules appended to the rules of `adr instructions`, §12). There is no other
+configuration. An unreadable or mistyped configuration fails with
+`bad-config`.
 
 ## 6. ADR references
 
@@ -545,6 +547,7 @@ Global flags: `--json` (machine output), `--dir PATH` (overrides §5),
 | `adr log REF` | `git log --follow` for the ADR file (date, short commit hash, author, subject). With `--at REV`, the ADR is looked up at REV and only commits reachable from REV are listed. |
 | `adr import [--write]` | Plan the conversion of every foreign ADR (§4, "Importing"). Writes nothing unless `--write`, which writes only when nothing blocks (all-or-nothing, idempotent). Exit 1 on blockers. `--write` with `--at` is a usage error. `--json` is `{"ok": bool, "written": bool, "files": [{"from", "to", "number", "fields": {name: {"value", "source"}}, "removed": [{"line", "text"}], "title": {"from", "to"} \| null}], "completed": [{"path", "relation", "to"}], "links": [{"path", "from", "to"}], "external_links": [{"path", "line", "target"}], "blockers": [finding]}`. |
 | `adr prime [--budget N]` | Print the agent briefing (§12), optionally limiting the decisions-in-force list to about N words. |
+| `adr instructions [ACTION] [REF]` | Print the next step and how to take it (§12). Without ACTION the state decides: `init` without an ADR directory, `accept` for a proposed ADR in a dirty tree, `review` for an overdue or stale ADR governing a changed path, else `new`. ACTION is `init`, `new`, `accept` or `review`; REF names the ADR to `accept` or `review` (a REF with any other ACTION is a usage error). `accept` without REF takes the lowest proposed ADR, `review` without REF the first finding; both fail with `not-found` when there is none, and `accept` on an ADR that is not proposed fails with `invalid-transition`. Foreign ADRs are never an `accept` or `review` target (they are read-only, §4). `new`, `accept` and `review` fail with `no-adr-dir` without an ADR directory. |
 | `adr skill [--install DIR]` | Print the bundled `SKILL.md`. With `--install`, write `SKILL.md` and `references/frontmatter.md` into the skill directory `DIR` (created with parents) and print the written paths. |
 
 Every mutating command prints a short summary of what changed in human mode:
@@ -631,6 +634,9 @@ severity with the code the native parse gives for it (`no-frontmatter`, `missing
   objects shown), "omitted" (in-force ADRs left out by `--budget`),
   "needs_review" (findings), "proposed" (ADR objects), "rules" (the rules text
   of the briefing's last section)}`.
+- `instructions` returns `{"action", "command", "template" (only for `new`),
+  "number" (only when an ADR is allocated or targeted), "in_force" (ADR
+  objects), "rules" (list of strings), "next_steps" (list of commands)}`.
 - Errors: `{"error": {"code": "not-found", "message": "…", "details": {…}}}`.
 
 ### Human output
@@ -703,14 +709,34 @@ and a closing line names how many were left out and how to get them
 Intended use: a single line in `AGENTS.md`/`CLAUDE.md` ("Run `adr prime` at
 session start") or a session-start hook.
 
+### `adr instructions`
+
+The next-step contract: the workflow lives in the CLI, not in the skill, so it
+can change without reinstalling the skill and project conventions are injected
+at call time (ADR 0016). The state machine, in order:
+
+1. No ADR directory: `init`.
+2. A `proposed` ADR and a dirty working tree (`git status --porcelain`):
+   `accept`, naming the lowest proposed ADR. Foreign ADRs are skipped: they
+   are read-only until `adr import`.
+3. A `review-overdue` or `stale-decision` finding (§11, same config as
+   `check`) for an ADR in force that governs a changed path: `review`.
+4. Otherwise: `new`.
+
+The response carries the action, the exact command, the body template below
+the title (`new`), the number that would be allocated (`new`) or targeted
+(`accept`, `review`), the ADRs in force that govern the changed paths (all in
+force when nothing changed), the rules of §12 plus the project's `rules` from
+config (§5), and the commands to run next. Human output is the same contract
+as Markdown.
+
 ### Skill
 
 `data/skills/adr/SKILL.md` follows the Agent Skills format (name, description,
-instructions). It tells agents when a decision deserves an ADR, how to write
-one with `adr new --body-file -`, how to supersede or amend, and how to record
-a review with `adr review`, how to cite ADRs in commit trailers, and that
-foreign ADRs are read-only and converted with `adr import`, not by hand.
-`adr skill` prints it.
+instructions). It is a thin router: it says to run `adr prime` and then
+`adr instructions` and follow the response, and keeps only the concepts the
+CLI cannot inject (what an ADR is, when one is worth writing, the statuses,
+immutability, foreign ADRs, commit trailers). `adr skill` prints it.
 
 ## 13. Git integration (read-only)
 
@@ -909,3 +935,11 @@ Each criterion is an automated test.
     `superseded`.
 50. `adr link`, `adr new --amends` and the other relation writers refuse a provisional number
     with `not-imported`; `list` marks it `(provisional)`; `list --json` has `"provisional": true`.
+51. `adr instructions --json` returns `{action, command, template?, number?, in_force[],
+    rules[], next_steps[]}`; without an ADR directory `action` is `init`.
+52. With a proposed ADR and a dirty tree `action` is `accept` naming that ADR; with a clean
+    tree and no proposal it is `new` with the next number and the template body; an overdue ADR
+    in force governing a changed path makes it `review`.
+53. `rules` in `.adrinaline.toml` are appended to the built-in rules; a non-list `rules` exits 3
+    with `bad-config`. The bundled skill names `adr instructions` and no longer inlines the
+    workflow.

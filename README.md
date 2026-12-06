@@ -26,7 +26,7 @@ An Architecture Decision Record (ADR) is a short file that records one significa
 - The ADR set is a graph (text, Mermaid, DOT, JSON), tied to code via `scope` globs and queryable at any git revision.
 - Decision health: `review-by` dates and churn over an ADR's `scope` (`adr drift`), reported by `adr check` and `adr prime`.
 - Commit traceability: `ADR:` trailers tie commits to decisions (`adr trace`), and `adr check --diff` flags governed changes that cite none.
-- Every command has `--json`; `adr prime` briefs an agent at session start.
+- Every command has `--json`; `adr prime` briefs an agent at session start and `adr instructions` names the next step.
 
 ## How it compares
 
@@ -39,7 +39,7 @@ An Architecture Decision Record (ADR) is a short file that records one significa
 | Tie decisions to code (`scope`, `adr for`) | yes | no | no | no | no |
 | Commit traceability (`ADR:` trailers) | yes | no | no | no | no |
 | Decision health (review dates, scope drift) | yes | no | no | no | no |
-| Agent integration | any agent with a shell: skill + `adr prime`, no server | MCP server | no | no | no |
+| Agent integration | any agent with a shell: skill + `adr prime` + `adr instructions`, no server | MCP server | no | no | no |
 
 Cells for the other tools reflect their READMEs; "no" means the feature is not documented there.
 
@@ -250,7 +250,7 @@ Or add one line to `AGENTS.md` (or your agent's equivalent):
 Run `adr prime` at the start of every session and follow the ADRs it lists.
 ```
 
-`adr prime --budget 400` limits the decisions-in-force list to about 400 words, picking the most important and most relevant decisions first (the top-scored ADR is always shown). Agents create ADRs as `proposed`; humans accept them. Every command accepts `--json`.
+`adr prime --budget 400` limits the decisions-in-force list to about 400 words, picking the most important and most relevant decisions first (the top-scored ADR is always shown). `adr instructions --json` then names the next step (`init`, `new`, `accept` or `review`), the exact command, the body template, the number that would be allocated, the ADRs in force for the files being changed and the project's rules from `.adrinaline.toml`. Agents create ADRs as `proposed`; humans accept them. Every command accepts `--json`.
 
 ## Commands
 
@@ -273,6 +273,7 @@ Run `adr prime` at the start of every session and follow the ADRs it lists.
 | `drift` | show churn over each ADR's scope since its baseline |
 | `check` | validate all ADRs (text, GitHub annotations or GitLab Code Quality); `--fix` repairs mechanical findings |
 | `prime` | print the agent briefing |
+| `instructions` | print the next step and how to take it |
 | `skill` | print or install the bundled agent skill |
 
 Full documentation: <https://maximiliancw.github.io/adrinaline/>. Changelog: [GitHub Releases](https://github.com/maximiliancw/adrinaline/releases). This repo's own decisions are in [docs/adr/](https://github.com/maximiliancw/adrinaline/tree/main/docs/adr).

@@ -49,6 +49,7 @@ READS = [
     ["import"],
     ["prime"],
     ["prime", "--budget", "50"],
+    ["instructions"],
 ]
 
 

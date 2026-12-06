@@ -34,13 +34,15 @@ from adrinaline.model import (
 
 @dataclass(frozen=True)
 class Location:
-    """Where ADRs live: `dir`, git toplevel `root` (None outside git), `template`, and the
-    `drift-commits` threshold from config (0 turns `stale-decision` off)."""
+    """Where ADRs live: `dir`, git toplevel `root` (None outside git), `template`, the
+    `drift-commits` threshold from config (0 turns `stale-decision` off), and the project's
+    `rules` for `adr instructions`."""
 
     dir: Path
     root: Path | None
     template: Path
     drift_commits: int = 0
+    rules: tuple[str, ...] = ()
 
 
 @dataclass
@@ -107,6 +109,9 @@ def locate(cwd: Path, env: Mapping[str, str], explicit: Path | None = None) -> L
     drift_commits = table.get("drift-commits", 0)
     if isinstance(drift_commits, bool) or not isinstance(drift_commits, int) or drift_commits < 0:
         raise AdrError("bad-config", "config key 'drift-commits' must be a non-negative integer")
+    rules = table.get("rules", [])
+    if not isinstance(rules, list) or not all(isinstance(rule, str) for rule in rules):
+        raise AdrError("bad-config", "config key 'rules' must be a list of strings")
     if explicit is not None:
         directory = cwd / explicit
     elif env.get("ADR_DIR"):
@@ -119,7 +124,7 @@ def locate(cwd: Path, env: Mapping[str, str], explicit: Path | None = None) -> L
         directory = (root or cwd) / "docs" / "adr"
     directory = directory.resolve()
     template = (base / table["template"]) if "template" in table else directory / ".template.md"
-    return Location(directory, root, template.resolve(), drift_commits)
+    return Location(directory, root, template.resolve(), drift_commits, tuple(rules))
 
 
 def no_dir(loc: Location) -> AdrError:

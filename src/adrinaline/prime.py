@@ -9,17 +9,19 @@ from pathlib import PurePosixPath
 from adrinaline.graph import AdrGraph
 from adrinaline.model import Adr, Finding, Status
 
-RULES = """\
-- Before changing code, run `adr for <path>` and follow the ADRs it lists.
-- Write an ADR for decisions that are expensive to reverse: architecture, dependencies, data formats, public interfaces, security. Not for routine choices.
-- New ADR: `adr new "Title" --scope GLOB --body-file -` (repeat --scope per governed path glob, repository-relative) with Context and Problem Statement, Considered Options, Decision Outcome and Consequences on stdin.
-- New ADRs start as `proposed`; only a human accepts them, so ask before running `adr accept N`.
-- Never rewrite an accepted decision: `adr new "…" --supersedes N` replaces it, `adr new "…" --amends N` changes part of it.
-- Look things up: `adr show N`, `adr list --status accepted`, `adr graph N`, `adr graph N --reverse`.
-- After revisiting a decision, record it: `adr review N --until YYYY-MM-DD`. Never record a review you did not do.
-- Cite the ADRs a commit follows with a trailer, `ADR: N` (several: `ADR: 3, 7`); for a change to governed files that follows none, add `ADR-Exempt: reason`. `adr trace N` lists the citing commits.
-- ADRs whose `format` is `foreign` are read-only: never convert them by hand; run `adr import` (a dry run), show the plan and ask the human before `adr import --write`.
-- Run `adr check` before you finish. Every command accepts `--json`."""
+RULES = (
+    "Before changing code, run `adr for <path>` and follow the ADRs it lists.",
+    "Write an ADR for decisions that are expensive to reverse: architecture, dependencies, data formats, public interfaces, security. Not for routine choices.",
+    'New ADR: `adr new "Title" --scope GLOB --body-file -` (repeat --scope per governed path glob, repository-relative) with Context and Problem Statement, Considered Options, Decision Outcome and Consequences on stdin.',
+    "New ADRs start as `proposed`; only a human accepts them, so ask before running `adr accept N`.",
+    'Never rewrite an accepted decision: `adr new "…" --supersedes N` replaces it, `adr new "…" --amends N` changes part of it.',
+    "Look things up: `adr show N`, `adr list --status accepted`, `adr graph N`, `adr graph N --reverse`.",
+    "After revisiting a decision, record it: `adr review N --until YYYY-MM-DD`. Never record a review you did not do.",
+    "Cite the ADRs a commit follows with a trailer, `ADR: N` (several: `ADR: 3, 7`); for a change to governed files that follows none, add `ADR-Exempt: reason`. `adr trace N` lists the citing commits.",
+    "ADRs whose `format` is `foreign` are read-only: never convert them by hand; run `adr import` (a dry run), show the plan and ask the human before `adr import --write`.",
+    "Run `adr check` before you finish. Every command accepts `--json`.",
+)
+RULES_TEXT = "\n".join(f"- {rule}" for rule in RULES)
 
 
 def _words(text: str) -> int:
@@ -144,6 +146,6 @@ def briefing(
         "## Proposed",
         "\n".join(entry(graph, adr) for adr in proposed) or "None.",
         "## Using adr",
-        RULES,
+        RULES_TEXT,
     ]
     return Briefing("\n\n".join(parts), shown, omitted, proposed, counts, review or [], foreign)

@@ -41,6 +41,7 @@ Human output is coloured on a terminal; it is plain when stdout is not a TTY, wh
 | `drift [REF…]` | | churn per ADR in force with a `scope`: commits and files since its baseline (the later of `date` and `reviewed`), last commit; `--json` for details |
 | `check` | `--strict` fails on warnings (never on notes), `--diff REF` reports changed files governed by ADRs and commits that cite none of them, `--format github\|gitlab` prints CI annotations instead of text (a usage error with `--json`; `-q` does not silence it), `--fix` repairs mechanical findings first (ADR 0010; a usage error with `--at`) | validate all ADRs |
 | `prime` | `--budget N` limits decisions in force to about N words | print the agent briefing |
+| `instructions [ACTION] [REF]` | `ACTION` is `init`, `new`, `accept` or `review` (default: the state decides); `REF` names the ADR to `accept` or `review` | print the next step, the exact command, the template, the number, the ADRs in force for the changed paths and the rules |
 | `skill` | `--install DIR` writes the skill and references into DIR | print the bundled agent skill |
 
 Read commands (`--at` allowed): `show`, `list`, `index`, `graph`, `log`,
@@ -103,5 +104,7 @@ First match wins:
 5. `docs/adr` at the git root.
 
 The configuration file may also set `template` (default
-`<dir>/.template.md`) and `drift-commits` (integer, default `0`; the churn at
-which `check` and `prime` report `stale-decision`, `0` = off). Paths are relative to the file that sets them.
+`<dir>/.template.md`), `drift-commits` (integer, default `0`; the churn at
+which `check` and `prime` report `stale-decision`, `0` = off) and `rules`
+(list of strings, default `[]`; project rules appended to the rules of
+`adr instructions`). Paths are relative to the file that sets them.
