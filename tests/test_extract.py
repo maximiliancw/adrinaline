@@ -143,6 +143,25 @@ CASES = {
         {"status": "superseded", "superseded-by": [18], "relates-to": [8, 9]},
         [],
     ),
+    "related-amends-wrapped": (
+        "0004-new.md",
+        "# 4. New decision\n\n- Status: Accepted\n- Date: 2026-04-01\n- Related: amends\n"
+        "  [ADR 0002](0002-adr-2.md) (its first half stays) and "
+        "[ADR 0003](0003-adr-3.md) (item 1 restated)\n",
+        4,
+        "New decision",
+        {"status": "accepted", "date": D(2026, 4, 1), "amends": [2, 3]},
+        [],
+    ),
+    "related-supersedes-wrapped": (
+        "0005-sup.md",
+        "# 5. Supersedes decision\n\n- Status: Accepted\n- Date: 2026-04-01\n"
+        "- Related: supersedes\n  [ADR 0001](0001-adr-1.md) (fully replaced)\n",
+        5,
+        "Supersedes decision",
+        {"status": "accepted", "date": D(2026, 4, 1), "supersedes": [1]},
+        [],
+    ),
     "amended-by-bullet": (
         "0042-prebuilt-store.md",
         "# 42. Prebuilt store\n\n- Status: Accepted\n- Date: 2026-06-22\n"

@@ -230,6 +230,25 @@ def _metadata(line: str) -> bool:
     return bool(_METADATA_START.match(line) or _pairs(line))
 
 
+def _groups(header: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """The metadata lines of the header, each joined with its continuation lines: the following
+    lines that are non-blank and start with whitespace belong to the value above them, so a
+    wrapped value is read as one. A non-indented line starts a new group."""
+    groups: list[tuple[int, str]] = []
+    i = 0
+    while i < len(header):
+        n, line = header[i]
+        i += 1
+        if not _metadata(line):
+            continue
+        joined = [line]
+        while i < len(header) and header[i][1].strip() and header[i][1][:1].isspace():
+            joined.append(header[i][1])
+            i += 1
+        groups.append((n, "\n".join(joined)))
+    return groups
+
+
 def _target(link: str, names: Mapping[str, int]) -> int | None:
     """The number of the ADR-directory file a link points at (a provisional one included)."""
     target = PurePosixPath(link.split("#")[0])
@@ -567,7 +586,7 @@ def extract(
     status_at.update((n, _partial(value)) for n, value in status_lines[:1])
     for value, _ in candidates:
         _scan(value, relations, amended_by, names, _partial(value))
-    for n, line in [*raw, *(h for h in header if _metadata(h[1])), *status_lines]:
+    for n, line in [*raw, *_groups(header), *status_lines]:
         if not line.lstrip().startswith("#"):
             _scan(_plain(line), relations, amended_by, names, status_at.get(n, False))
 
