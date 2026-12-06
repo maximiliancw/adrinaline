@@ -57,6 +57,13 @@ _PARTIAL = re.compile(r"\b(?:in parts?|partially|partly|partial)\b", re.I)
 _ADR_N = re.compile(r"ADR[-_ ]?(\d+)\b", re.I)
 _PADDED = re.compile(r"(?<!\w)0\d{3,}\b")  # the lookbehind keeps `.sub` from rescanning a digit run
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
+# separators, then whole words up to a reference of any form `_refs` reads (`: rule 1 of ADR-3`);
+# punctuation ends the words, so `none. See ADR-3` names no reference
+_PROSE = re.compile(
+    rf"(?:{_GAP.pattern})?(?:[A-Za-z0-9]+[ \t]+)*?"
+    rf"(?=(?:{'|'.join(p.pattern for p in (_LINK, _ADR_N, _PADDED))}))",
+    re.I,
+)
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _PAIR = re.compile(r"([A-Za-z](?:[\w -]*\w)?)\s*:\s*(.*)")
 _FILLER = re.compile(r"(?:[\s,;:·|*_&—–-]|\band\b)+", re.I)
@@ -298,14 +305,20 @@ def _scan(
     amends it. A qualifier (`in part`, `in parts`, `partially`, `partly`, `partial`) anywhere in
     the value says the same for a relation line, so a `supersedes` reads as `amends` and a
     `superseded by` as `amended by`; links are stripped first, so a link named partial is no
-    qualifier."""
-    qualified = bool(_PARTIAL.search(_LINK.sub(" ", text)))
-    for match in _KEYWORD.finditer(text):
+    qualifier, and link text holds no keyword. Words between a keyword and its first reference
+    (`rule 1 of ADR-3`) are skipped; punctuation or the next keyword ends them."""
+    unlinked = _LINK.sub(lambda link: " " * len(link[0]), text)  # same offsets, no link text
+    qualified = bool(_PARTIAL.search(unlinked))
+    matches = list(_KEYWORD.finditer(unlinked))
+    stops = [m.start() for m in matches[1:]] + [len(text)]
+    for match, stop in zip(matches, stops, strict=False):
         name, inverse = KEYWORDS[match[1].lower()]
         if qualified and name == "supersedes":
             name = "amends"
         inverse = inverse or ((partial or qualified) and name == "superseded-by")
-        (amended_by if inverse else relations[name]).update(_refs(text, match.end(), names))
+        prose = _PROSE.match(text, match.end(), stop)
+        start = prose.end() if prose else match.end()
+        (amended_by if inverse else relations[name]).update(_refs(text, start, names))
 
 
 def _leftover(text: str, names: Mapping[str, int]) -> tuple[str, set[int]]:

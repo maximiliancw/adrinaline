@@ -293,6 +293,9 @@ the raw lines of a frontmatter block that is not valid YAML, and every line of a
 section (adr-tools appends `Supercedes …` there). A relation is a keyword followed by a run of
 references separated by commas, colons, `and`, `&`, table pipes, whitespace or a parenthesised
 aside such as `(team model)` (Markdown emphasis ignored); the run ends at the first other token.
+Words before the first reference are skipped (`Supersedes: rule 1 of ADR 0001`); punctuation or
+another keyword ends them, so `Supersedes: none. See ADR 0001` holds no relation. Keywords inside
+link text are not keywords.
 
 | Keyword (case-insensitive) | Stored as |
 |---|---|

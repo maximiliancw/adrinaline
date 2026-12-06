@@ -162,6 +162,33 @@ CASES = {
         {"status": "accepted", "date": D(2026, 4, 1), "supersedes": [1]},
         [],
     ),
+    "supersedes-after-prose": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: rule 1 of [ADR 0001](0001-use-queue.md)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "supersedes": [1]},
+        [],
+    ),
+    "keyword-in-link-text": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: rule 1 of [Related work](0001-use-queue.md)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "supersedes": [1]},
+        [],
+    ),
+    "punctuation-ends-the-prose": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: none. This builds on ADR 0001\n- Related: Quadr 5 (ADR 3 pending)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1)},
+        [],
+    ),
     "supersedes-in-part-is-an-amendment": (
         "0002-queue-ordering.md",
         "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
