@@ -4,6 +4,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # One PR per week instead of one per action. Majors stay out of the group and
+    # arrive as their own PR, so a major cannot hold a batch hostage.
+    groups:
+      github-actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     commit-message:
       prefix: ci
   - package-ecosystem: uv
@@ -11,7 +17,14 @@ updates:
     schedule:
       interval: weekly
     groups:
-      uv:
+      uv-minor-patch:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    # Wait a week before proposing a new version: a malicious release is usually
+    # yanked within days. Security updates bypass cooldown, so CVE latency is
+    # unchanged. The github-actions ecosystem does not support cooldown.
+    cooldown:
+      default-days: 7
+      include: ["*"]
     commit-message:
       prefix: build

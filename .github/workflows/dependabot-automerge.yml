@@ -1,0 +1,65 @@
+name: dependabot-automerge
+
+# Two jobs, two triggers.
+#
+# `automerge` runs when Dependabot opens or updates a pull request and enables
+# GitHub auto-merge for patch and minor updates. Majors are never auto-merged:
+# dependabot.yml keeps them out of the groups, so each arrives as its own pull
+# request and waits for a human.
+#
+# `rebase` runs daily and rebases Dependabot pull requests that fell behind
+# `main`. The main ruleset requires an up-to-date branch, and Dependabot's own
+# `rebase-strategy: auto` only rebases on conflict, never on "merely behind"
+# (dependabot-core#3132). Without this job an auto-merge-enabled pull request
+# would wait forever. Auto-merge eligibility was decided when the pull request
+# opened and survives the rebase, so this job does not need the update type.
+#
+# The merge runs as GITHUB_TOKEN and therefore fires no `push` event, so
+# release.yml does not run for it. Intended: `build:` and `ci:` commits warrant
+# no bump. Keep Dependabot's commit prefix out of the release types.
+on:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  automerge:
+    # The pull request author, not github.actor: the actor context is spoofable
+    # (zizmor bot-conditions).
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - if: contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.metadata.outputs.update-type)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --rebase "$PR_URL"
+
+  rebase:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+              --json number,mergeStateStatus,author \
+              --jq '.[] | select(.author.login == "app/dependabot" and .mergeStateStatus == "BEHIND") | .number' |
+          while read -r pr; do
+            echo "rebasing #$pr"
+            gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY" --rebase
+          done
