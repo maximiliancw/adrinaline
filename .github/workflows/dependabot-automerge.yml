@@ -1,27 +1,24 @@
 name: dependabot-automerge
 
-# Two jobs, two triggers.
-#
-# `automerge` runs when Dependabot opens or updates a pull request and enables
-# GitHub auto-merge for patch and minor updates. Majors are never auto-merged:
+# Enables GitHub auto-merge on Dependabot's patch and minor pull requests, so
+# they land as soon as the gate is green. Majors are never auto-merged:
 # dependabot.yml keeps them out of the groups, so each arrives as its own pull
 # request and waits for a human.
 #
-# `rebase` runs daily and rebases Dependabot pull requests that fell behind
-# `main`. The main ruleset requires an up-to-date branch, and Dependabot's own
-# `rebase-strategy: auto` only rebases on conflict, never on "merely behind"
-# (dependabot-core#3132). Without this job an auto-merge-enabled pull request
-# would wait forever. Auto-merge eligibility was decided when the pull request
-# opened and survives the rebase, so this job does not need the update type.
+# There is deliberately no automatic rebase. The main ruleset requires an
+# up-to-date branch, and Dependabot's `rebase-strategy: auto` only rebases on
+# conflict, never on "merely behind" (dependabot-core#3132). Rebasing from CI
+# does not work either: `gh pr update-branch` strips Dependabot's commit
+# signature, so dependabot/fetch-metadata refuses to proceed, and the commit it
+# pushes is attributed to github-actions[bot], so the resulting `pull_request`
+# run needs manual approval. When a pull request falls behind, comment
+# `@dependabot rebase` as the maintainer: Dependabot force-pushes a signed
+# commit, CI runs normally, and the auto-merge enabled here fires.
 #
 # The merge runs as GITHUB_TOKEN and therefore fires no `push` event, so
 # release.yml does not run for it. Intended: `build:` and `ci:` commits warrant
 # no bump. Keep Dependabot's commit prefix out of the release types.
-on:
-  pull_request:
-  schedule:
-    - cron: "23 5 * * *"
-  workflow_dispatch:
+on: pull_request
 
 permissions:
   contents: read
@@ -30,7 +27,7 @@ jobs:
   automerge:
     # The pull request author, not github.actor: the actor context is spoofable
     # (zizmor bot-conditions).
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -44,25 +41,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --rebase "$PR_URL"
-
-  rebase:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh pr list --repo "$GITHUB_REPOSITORY" --state open \
-              --json number,author \
-              --jq '.[] | select(.author.login == "app/dependabot") | .number' |
-          while read -r pr; do
-            # Not filtered on mergeStateStatus: GitHub reports UNKNOWN while it
-            # computes the status, which silently skipped pull requests. The
-            # update fails harmlessly when the branch is already up to date.
-            gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY" --rebase ||
-              echo "#$pr already up to date"
-          done
