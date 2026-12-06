@@ -61,9 +61,17 @@ jobs:
           fetch-depth: 0  # hatch-vcs and the git tests need tags and history
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv run pytest -q --cov
+      - run: uv run pytest -q --cov --cov-report=xml
       - if: matrix.os == 'ubuntu-latest'
         run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      # The floor in pyproject.toml is global, so a large untested addition can
+      # hide under it. This gates the lines the pull request actually changes.
+      # 90 is a starting point: raise it once a few pull requests have shown
+      # what the untestable defensive branches cost.
+      - if: matrix.os == 'ubuntu-latest'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: uv run diff-cover coverage.xml --compare-branch "origin/$BASE_REF" --fail-under 90
 
   # Dependabot alerts fire only once a vulnerable dependency is on main; this
   # blocks the pull request that introduces it.
