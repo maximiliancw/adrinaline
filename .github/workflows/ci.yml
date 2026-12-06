@@ -36,7 +36,10 @@ jobs:
         run: uv run adr check --strict --diff "origin/$BASE_REF"
         env:
           BASE_REF: ${{ github.base_ref }}
-      - run: uv audit
+      # `uv audit` is deliberately not here. It is an experimental command from an
+      # unpinned uv (required-version is a floor), so a uv release could block
+      # every pull request. dependency-review covers new dependencies and
+      # audit.yml covers the rest.
 
   docs:
     runs-on: ubuntu-latest

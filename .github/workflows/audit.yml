@@ -1,9 +1,11 @@
 name: audit
 
 # Catches vulnerabilities published after the last PR touched the lockfile.
+# Daily, not weekly: `uv audit` no longer runs in the pull request gate, so this
+# is the only thing watching the lockfile between dependency changes.
 on:
   schedule:
-    - cron: "17 6 * * 1"
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
