@@ -53,6 +53,7 @@ _KEYWORD = re.compile(
     r"\b(" + "|".join(sorted(map(re.escape, KEYWORDS), key=len, reverse=True)) + r")\b", re.I
 )
 _LINK = re.compile(r"\[[^\]]{0,300}\]\(([^)\s]{1,300})\)")  # bounded: `.sub` scans every `[`
+_PARTIAL = re.compile(r"\b(?:in parts?|partially|partly|partial)\b", re.I)
 _ADR_N = re.compile(r"ADR[-_ ]?(\d+)\b", re.I)
 _PADDED = re.compile(r"(?<!\w)0\d{3,}\b")  # the lookbehind keeps `.sub` from rescanning a digit run
 _GAP = re.compile(r"(?:[\s,:&*_|]|\band\b|\([^()]*\))+", re.I)
@@ -294,10 +295,16 @@ def _scan(
 ) -> None:
     """Read relation keywords and their references. With `partial` (a status value that is
     neither deprecated nor superseded), `superseded by N` means N replaces part of this ADR: N
-    amends it."""
+    amends it. A qualifier (`in part`, `in parts`, `partially`, `partly`, `partial`) anywhere in
+    the value says the same for a relation line, so a `supersedes` reads as `amends` and a
+    `superseded by` as `amended by`; links are stripped first, so a link named partial is no
+    qualifier."""
+    qualified = bool(_PARTIAL.search(_LINK.sub(" ", text)))
     for match in _KEYWORD.finditer(text):
         name, inverse = KEYWORDS[match[1].lower()]
-        inverse = inverse or (partial and name == "superseded-by")
+        if qualified and name == "supersedes":
+            name = "amends"
+        inverse = inverse or ((partial or qualified) and name == "superseded-by")
         (amended_by if inverse else relations[name]).update(_refs(text, match.end(), names))
 
 

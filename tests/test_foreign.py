@@ -340,6 +340,22 @@ def test_partial_supersession_reads_as_an_amendment(initialized):
     assert initialized.adr("show", "18", "--json").json()["relations"]["amends"] == [10]
 
 
+def test_partial_supersession_line_imports_as_an_amendment(initialized):  # issue 80
+    (initialized.adr_dir / "0001-record-architecture-decisions.md").unlink()
+    initialized.write(
+        "docs/adr/0001-use-queue.md",
+        "# 1. Use a queue\n\n- Status: Accepted\n- Date: 2026-01-01\n",
+    )
+    initialized.write(
+        "docs/adr/0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: [ADR 0001](0001-use-queue.md) rule 1 in part (the ordering condition)\n",
+    )
+    result = initialized.adr("import")
+    assert result.code == 0, result.out
+    assert "amends: [1]" in result.out
+
+
 def test_date_named_files_get_provisional_numbers(initialized):  # design criterion 50, read half
     initialized.write(
         "docs/adr/20210301-c.md", "# C\n\n- Status: superseded by [b](20210101-b.md)\n"

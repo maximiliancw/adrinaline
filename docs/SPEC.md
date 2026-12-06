@@ -310,6 +310,9 @@ digits (`0008`). Anything else (links outside the directory, bare short numbers)
 In a status value whose first word is neither a superseded nor a deprecated synonym, `superseded by N` means N
 replaces part of this ADR (`Accepted — its registry choice is superseded by ADR 0018`): it reads
 as `amended by N` and the ADR keeps its status.
+The same holds for a qualifier on a relation line: a `supersedes` or `superseded by` value that says
+`in part`, `in parts`, `partially`, `partly` or `partial` anywhere outside a Markdown link replaces
+part of the ADR, so it reads as `amends` (or `amended by`) and the target keeps its status.
 
 **Completion.** After every file is read, relation sides that a foreign ADR states only once are
 added in memory: a `supersedes` gets its `superseded-by` on the target and vice versa; an

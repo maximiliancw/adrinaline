@@ -162,6 +162,60 @@ CASES = {
         {"status": "accepted", "date": D(2026, 4, 1), "supersedes": [1]},
         [],
     ),
+    "supersedes-in-part-is-an-amendment": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: [ADR 0001](0001-use-queue.md) rule 1 in part (the ordering condition)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "amends": [1]},
+        [],
+    ),
+    "superseded-by-in-part-is-an-amendment": (
+        "0010-registry.md",
+        "# 10. Registry\n\n- Status: Accepted\n- Date: 2020-01-01\n"
+        "- Superseded by: [ADR 0018](0018-new.md) in part\n",
+        10,
+        "Registry",
+        {"status": "accepted", "date": D(2020, 1, 1)},
+        [18],
+    ),
+    "partially-supersedes-prefix-is-an-amendment": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Partially supersedes [ADR 0001](0001-use-queue.md)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "amends": [1]},
+        [],
+    ),
+    "supersedes-with-an-aside-stays-full": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: [ADR 0001](0001-use-queue.md) (because it was wrong)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "supersedes": [1]},
+        [],
+    ),
+    "supersedes-with-an-explanatory-clause-stays-full": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: [ADR 0001](0001-use-queue.md), which was adopted in 2020\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "supersedes": [1]},
+        [],
+    ),
+    "supersedes-link-named-partial-stays-full": (
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: [Partial rollout](0003-partial-rollout.md)\n",
+        2,
+        "Queue ordering",
+        {"status": "accepted", "date": D(2026, 2, 1), "supersedes": [3]},
+        [],
+    ),
     "amended-by-bullet": (
         "0042-prebuilt-store.md",
         "# 42. Prebuilt store\n\n- Status: Accepted\n- Date: 2026-06-22\n"
@@ -191,6 +245,44 @@ def test_dialects(case):
     assert x.problems == []
     assert (x.number, x.title, x.amended_by) == (number, title, amended_by)
     assert {key: x.meta.get(key) for key in meta} == meta
+
+
+def test_partial_supersession_leaves_no_full_relation_key():
+    x = run(
+        "0002-queue-ordering.md",
+        "# 2. Queue ordering\n\n- Status: Accepted\n- Date: 2026-02-01\n"
+        "- Supersedes: [ADR 0001](0001-use-queue.md) rule 1 in part (the ordering condition)\n",
+    )
+    assert x.meta.get("amends") == [1] and "supersedes" not in x.meta
+    x = run(
+        "0010-registry.md",
+        "# 10. Registry\n\n- Status: Accepted\n- Date: 2020-01-01\n"
+        "- Superseded by: [ADR 0018](0018-new.md) in part\n",
+    )
+    assert x.amended_by == [18] and "superseded-by" not in x.meta
+
+
+def test_supersession_asides_and_link_names_are_not_qualifiers():
+    for case, number in [
+        ("supersedes-with-an-aside-stays-full", 1),
+        ("supersedes-with-an-explanatory-clause-stays-full", 1),
+        ("supersedes-link-named-partial-stays-full", 3),
+    ]:
+        name, text, *_ = CASES[case]
+        x = run(name, text)
+        assert x.meta["supersedes"] == [number] and "amends" not in x.meta, case
+
+
+def test_a_qualifier_word_inside_an_aside_or_clause_downgrades():
+    """Accepted trade-off (issue #80): the qualifier is searched in the whole value outside links,
+    so one inside an aside or a clause downgrades too. Stripping asides would miss `(in part)`,
+    and a clause grammar over prose is not worth it; the dry run shows the downgrade."""
+    for line in (
+        "- Supersedes: [ADR 0001](0001-use-queue.md) (partially adopted)",
+        "- Supersedes: [ADR 0001](0001-use-queue.md), which was partially adopted",
+    ):
+        x = run("0002-q.md", f"# Q\n\n- Status: Accepted\n- Date: 2026-02-01\n{line}\n")
+        assert x.meta.get("amends") == [1] and "supersedes" not in x.meta, line
 
 
 def test_sources_name_frontmatter_lines_and_git():
