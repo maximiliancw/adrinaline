@@ -7,6 +7,10 @@ name: release
 on:
   push:
     branches: [main]
+  # Retry a release without a dummy commit. A run that wedges while pending
+  # cannot be re-run ("Re-run failed jobs" needs a completed run), and this
+  # workflow has no other manual entry point.
+  workflow_dispatch:
 
 permissions:
   contents: read
