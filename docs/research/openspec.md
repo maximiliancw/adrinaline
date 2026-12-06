@@ -89,13 +89,13 @@ adrinaline hardcodes its workflow in Python. **This is not automatically a
 gap** — see §4.1 — but the *pattern* (workflow as data, validated) is worth
 knowing.
 
-### 2.4 Tool adapters as data, 30+ tools
+### 2.4 Tool adapters as data, ~90 tools
 
 `src/core/command-generation/adapters/` holds one ~36-line file per coding
 tool, each declaring where skills go and how they are invoked. A registry
-(`registry.ts`) collects them. OpenSpec ships adapters for Claude Code, Cursor,
-Copilot, Gemini, Codex, Windsurf/Devin, Zed, Warp, Amp, Kiro, Cline, Continue,
-OpenCode, **Pi**, and ~40 more.
+(`registry.ts`) collects them: 34 adapter files covering ~90 tool ids —
+Claude Code, Cursor, Copilot, Gemini, Codex, Windsurf/Devin, Zed, Warp, Amp,
+Kiro, Cline, Continue, OpenCode, **Pi**, and the rest.
 
 adrinaline hardcodes four directories (`.claude/skills`, `.agents/skills`,
 `.cursor/skills`, `.github/skills`) in `cli.py`. The adapter pattern is the same
