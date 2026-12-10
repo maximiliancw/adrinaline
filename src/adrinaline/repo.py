@@ -195,9 +195,10 @@ def parse_all(
     """Parse `(path, text)` pairs (SPEC §4).
 
     Dotfiles and `SKIPPED` names are left out. A file `parse_adr` rejects is read as a foreign ADR
-    by `extract` unless it is native-shaped or not `.md`: resolved, it joins the set with a
-    `foreign-format` warning (plus any `conflict`); without a number it is a `bad-filename`
-    warning; otherwise it is an error with the native code and what extraction missed. `dates` is
+    by `extract` unless it is native-shaped, its frontmatter block does not parse, or it is not
+    `.md`: resolved, it joins the set with a `foreign-format` warning (plus any `conflict`);
+    without a number it is a `bad-filename` warning; otherwise it is an error with the native code
+    and what extraction missed. `dates` is
     handed to `extract.extract`. Date-named files without a number are numbered after every other
     file (`_provisional`), and every foreign file is then read again so links to them resolve.
     """
@@ -217,7 +218,11 @@ def parse_all(
             continue
         except AdrError as exc:
             native = exc
-        readable = name.endswith(".md") and not extract.native_shaped(name, text)
+        readable = (
+            name.endswith(".md")
+            and not extract.native_shaped(name, text)
+            and not extract.broken_frontmatter(text)
+        )
         pending.append(
             (path, text, native, extract.extract(path, text, dates) if readable else None)
         )

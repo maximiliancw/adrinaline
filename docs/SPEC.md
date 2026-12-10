@@ -220,7 +220,10 @@ shows for a foreign file is what a conversion writes.
   is not valid YAML or holds a bad date also counts when its `---` block has a line `status: <word>`
   (the whole value, optionally quoted, a lowercase native status) and a line starting `date:`.
 - **Foreign:** any other `.md` candidate that does not parse natively and whose fields resolve
-  (below). It is loaded as a normal ADR with `"format": "foreign"` (§12).
+  (below). It is loaded as a normal ADR with `"format": "foreign"` (§12). A file that starts
+  with `---` whose block is not valid YAML, is not a mapping or is unterminated is never foreign,
+  whether or not it is native-shaped: that is a native ADR with a mistake in it, and reading it
+  leniently would take a status and relations out of the line the author got wrong.
 - **Not an ADR:** no number can be found (below), or the file is not `.md`. Reported as
   `bad-filename` (warning) and otherwise ignored.
 - **Broken:** a number is found but a required field is not. Reported at `error` severity with the
@@ -240,7 +243,9 @@ One pure extractor (`extract.py`) reads each field from the first source that ha
 1. Frontmatter: a leading `---` block. If it is not valid YAML or not a mapping, its lines are
    read as metadata lines (source 2) instead, each line split at its first colon, so values stay
    whole (`title: A | B`); relation keys there take numbers (`3`, `[3, 4]`) or references. It is
-   never fatal. In such a block a key with an
+   fatal only when the file is not native-shaped and its block does not parse: such a file is
+   broken (see "Native and foreign files") and contributes no field at all. In such a block a key
+   with an
    empty value followed by indented or list lines holds a nested value the extractor cannot read:
    the file is broken (fix the YAML by hand). Other keys of the block are kept as they are.
 2. Metadata lines in the header: the body from its start up to the first heading that is neither

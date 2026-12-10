@@ -238,6 +238,32 @@ def test_native_with_a_yaml_typo_is_an_error_not_foreign(initialized):
     ]
 
 
+def test_a_status_line_that_is_not_yaml_is_an_error_and_leaks_no_relation(initialized):
+    """#116: `status: superseded: [ADR-0001](...)` is not a native status word, so the file was
+    read as foreign, warned about, and its half-parsed relation was applied to ADR 0001."""
+    initialized.write(
+        "docs/adr/0002-x.md",
+        "---\nstatus: superseded: [ADR-0001](./0001-record-architecture-decisions.md)\n"
+        "date: 2020-01-01\n---\n# X\n\nBody.\n",
+    )
+    result = initialized.adr("check", "--json")
+    assert result.code == 1
+    assert [(c, s) for c, s, p in codes(result) if p.endswith("0002-x.md")] == [
+        ("no-frontmatter", "error")
+    ]
+    assert initialized.adr("show", "1", "--json").json()["relations"] == {}
+
+
+def test_a_foreign_file_with_valid_frontmatter_is_still_foreign(initialized):
+    """#116 must not swallow MADR 3: only a `---` block that does not parse is refused."""
+    initialized.write(
+        "docs/adr/0002-x.md", "---\nstatus: Accepted\ndate: 2022-01-02\ndeciders: Ada\n---\n# X\n"
+    )
+    result = initialized.adr("check", "--json")
+    assert result.code == 0
+    assert codes(result) == [("foreign-format", "warning", "docs/adr/0002-x.md")]
+
+
 def test_native_with_a_bad_date_stays_bad_date(initialized):
     initialized.write("docs/adr/0002-x.md", "---\nstatus: accepted\ndate: 2020-13-01\n---\n# X\n")
     initialized.commit_all()
