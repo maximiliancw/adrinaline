@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from adrinaline.extract import extract, native_shaped
+from adrinaline.extract import broken_frontmatter, extract, native_shaped
 from adrinaline.model import STORED_RELATIONS
 
 D = dt.date
@@ -421,6 +421,23 @@ def test_stem_drops_only_the_number_or_date_prefix(name, stem):
 )
 def test_native_shaped(name, text, shaped):
     assert native_shaped(name, text) is shaped
+
+
+@pytest.mark.parametrize(
+    ("text", "broken"),
+    [
+        ("# A\n\n* Status: accepted\n", False),  # no frontmatter: a foreign file
+        ("---\nstatus: accepted\ndate: 2020-01-01\n---\n# A\n", False),
+        ("---\nstatus: Accepted\ndate: 2022-01-02\n---\n# A\n", False),  # MADR 3, importable
+        ("---\n---\n# A\n", False),
+        ("---\nstatus: accepted\ntags: [a\n---\n# A\n", True),  # invalid YAML
+        ("---\n- a\n- b\n---\n# A\n", True),  # not a mapping
+        ("---\nstatus: accepted\ndate: 2020-01-01\n# A\n", True),  # unterminated
+        ("---\nstatus: accepted\ndate: 2020-13-45\n---\n# A\n", True),  # bad date
+    ],
+)
+def test_broken_frontmatter(text, broken):
+    assert broken_frontmatter(text) is broken
 
 
 def test_frontmatter_and_line_disagreeing_on_date_makers_or_tags_are_conflicts():

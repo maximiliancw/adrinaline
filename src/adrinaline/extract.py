@@ -129,6 +129,19 @@ def native_shaped(name: str, text: str) -> bool:
     return isinstance(status, str) and status in _STATUS_WORDS and "date" in meta
 
 
+def broken_frontmatter(text: str) -> bool:
+    """A file that starts with `---` but whose frontmatter block does not parse. That is a native
+    ADR with a mistake in it, never a foreign file: reading it leniently would take a status and
+    relations out of a line the author got wrong, and apply them to the graph."""
+    try:
+        split(text)
+    except FrontmatterMissing:
+        return False
+    except FrontmatterError:
+        return True
+    return False
+
+
 def _split(text: str) -> tuple[CommentedMap, list[tuple[int, str]], str, int]:
     """(the frontmatter, empty unless it is valid YAML; the numbered lines of a frontmatter block
     that is not valid YAML; the body; the line number where the body starts)."""
