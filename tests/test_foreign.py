@@ -134,6 +134,7 @@ def test_writes_to_foreign_adrs_are_refused(initialized):  # design criterion 38
         ["review", "2"],
         ["renumber", "2", "--to", "9"],
         ["link", "2", "depends-on", "1"],
+        ["scope", "2", "--add", "src/**"],
         ["supersede", "2", "--by", "1"],
     ):
         assert error_code(initialized.adr(*args, "--json")) == (3, "not-imported"), args

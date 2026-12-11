@@ -12,7 +12,7 @@ decision-makers: [Jane Doe] # optional
 consulted: []               # optional
 informed: []                # optional
 tags: [storage]             # optional
-scope: ["src/db/**"]        # optional, globs relative to the repository root
+scope: ["src/db/**"]        # optional, globs relative to the repository root (`adr scope N`)
 review-by: YYYY-MM-DD       # optional, when to revisit the decision
 reviewed: YYYY-MM-DD        # optional, last review (`adr review N`)
 revisit-if: "…"             # optional, the assumption that would invalidate it
@@ -27,6 +27,8 @@ relates-to: []
 Relation values are integers (`[3, 7]`). Unknown keys are kept. Use hyphenated relation keys, not snake_case.
 
 `adr review N [--until DATE]` sets `reviewed` to today and, with `--until`, `review-by`. The drift baseline is the later of `date` and `reviewed`; `adr drift` counts the commits that touched the ADR's `scope` since then.
+
+`adr scope N [--add GLOB]... [--remove GLOB]... [--set GLOB...]` edits the `scope` of an existing ADR without touching its body: `--add` appends, `--remove` drops, `--set` replaces all globs (`--set` with no GLOB clears the key). Without one of them it prints the current scope. Use it instead of hand-editing the frontmatter, e.g. to backfill scopes after `adr import`.
 
 ## Status transitions
 
