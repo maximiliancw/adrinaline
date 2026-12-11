@@ -33,8 +33,14 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv run --group docs zensical build --clean --strict
+      # deploy-pages looks the artifact up by name within the run and requires
+      # exactly one match, so a fixed name turns a re-run's upload into a duplicate
+      # it refuses to choose between (#120). One name per attempt keeps it single.
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: site
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
         id: deployment
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
