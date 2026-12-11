@@ -9,7 +9,9 @@ on:
     branches: [main]
   # Retry a release without a dummy commit. A run that wedges while pending
   # cannot be re-run ("Re-run failed jobs" needs a completed run), and this
-  # workflow has no other manual entry point.
+  # workflow has no other manual entry point. Note that dispatching does not help
+  # while a `waiting` run holds the group: `release-watchdog.yml` cancels such a
+  # run once it has blocked a newer one for 24 hours.
   workflow_dispatch:
 
 permissions:
