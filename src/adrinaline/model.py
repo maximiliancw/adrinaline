@@ -98,6 +98,14 @@ class Finding:
     fix: str | None = None  # a pasteable command or one actionable sentence; advice only
 
 
+def bad_scope(globs: list[str]) -> str | None:
+    """The first glob that is not repository-relative, else None."""
+    for glob in globs:
+        if glob.startswith("/") or ".." in PurePosixPath(glob).parts:
+            return glob
+    return None
+
+
 class Frontmatter(BaseModel):
     """Validated frontmatter. Hyphenated YAML keys fill the snake_case fields; the snake_case
     spellings are not read and fall into the extra keys. Other unknown keys are kept as well."""
@@ -120,9 +128,8 @@ class Frontmatter(BaseModel):
     @field_validator("scope")
     @classmethod
     def _relative_globs(cls, globs: list[str]) -> list[str]:
-        for glob in globs:
-            if glob.startswith("/") or ".." in PurePosixPath(glob).parts:
-                raise ValueError(f"scope glob must be repository-relative: {glob}")
+        if (glob := bad_scope(globs)) is not None:
+            raise ValueError(f"scope glob must be repository-relative: {glob}")
         return globs
 
 

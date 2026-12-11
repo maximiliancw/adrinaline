@@ -24,7 +24,7 @@ from adrinaline.graph import (
     render_mermaid,
     render_text,
 )
-from adrinaline.model import LINKABLE, Adr, AdrError, Finding, Status
+from adrinaline.model import LINKABLE, Adr, AdrError, Finding, Status, bad_scope
 from adrinaline.output import (
     EXIT_FINDINGS,
     EXIT_OK,
@@ -320,9 +320,8 @@ def cmd_new(ctx: Ctx) -> None:
         for relation, dsts in targets.items():
             for dst in dsts:
                 repo.check_acyclic(graph, relation, number, dst.number)
-    for glob in args.scope:
-        if glob.startswith("/") or ".." in Path(glob).parts:
-            raise AdrError("bad-scope", f"scope glob must be repository-relative: {glob}")
+    if (bad := bad_scope(args.scope)) is not None:
+        raise AdrError("bad-scope", f"scope glob must be repository-relative: {bad}")
     review_by = iso_date(args.review_by) if args.review_by else None
     body = None
     if args.body_file == "-":
@@ -493,6 +492,36 @@ def cmd_review(ctx: Ctx) -> None:
     repo.save(adr)
     tail = f", review-by {adr.review_by}" if adr.review_by else ""
     ctx.out.result(adr_dict(adr, ctx.out), f"{adr.id} {adr.title}: reviewed {adr.reviewed}{tail}")
+
+
+def cmd_scope(ctx: Ctx) -> None:
+    """Print the `scope` globs of an ADR, or edit them with `--add`, `--remove` or `--set`.
+
+    Only the frontmatter `scope:` key is rewritten, so the body and an accepted decision stay
+    untouched. Globs are validated like `adr new --scope` (`bad-scope`); a foreign ADR is refused.
+    """
+    args = ctx.args
+    adr = repo.resolve(ctx.load().adrs, args.ref)
+    mutating = args.set is not None or bool(args.add or args.remove)
+    if mutating:
+        repo.writable(adr)
+    globs = list(adr.scope)
+    if args.set is not None:
+        globs = args.set
+    elif args.add or args.remove:
+        globs = [g for g in globs if g not in set(args.remove)] + args.add
+    globs = list(dict.fromkeys(globs))
+    if (bad := bad_scope(globs)) is not None:
+        raise AdrError("bad-scope", f"scope glob must be repository-relative: {bad}")
+    if mutating and globs != list(adr.scope):
+        adr.scope = globs
+        if adr.scope:
+            adr.meta["scope"] = flow(adr.scope)
+        else:
+            adr.meta.pop("scope", None)
+        repo.save(adr)
+    text = f"{adr.id} {adr.title}: " + (", ".join(adr.scope) if adr.scope else "no scope")
+    ctx.out.result(adr_dict(adr, ctx.out), text)
 
 
 def _set_status(to: Status) -> Callable[[Ctx], None]:
@@ -884,6 +913,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("review", cmd_review, "record that an ADR was reviewed today")
     p.add_argument("ref")
     p.add_argument("--until", metavar="DATE", help="also set review-by to DATE (YYYY-MM-DD)")
+
+    p = add("scope", cmd_scope, "print or edit the scope globs of an ADR")
+    p.add_argument("ref")
+    scope_edit = p.add_mutually_exclusive_group()
+    scope_edit.add_argument("--add", action="append", default=[], metavar="GLOB", help="add a glob")
+    scope_edit.add_argument(
+        "--remove", action="append", default=[], metavar="GLOB", help="remove a glob"
+    )
+    scope_edit.add_argument(
+        "--set", nargs="*", metavar="GLOB", help="replace all globs (no GLOB clears them)"
+    )
 
     p = add("check", cmd_check, "validate all ADRs", reads_=True)
     p.add_argument("--strict", action="store_true", help="fail on warnings too")

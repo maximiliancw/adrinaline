@@ -119,3 +119,42 @@ def test_bad_scope_exits_3_and_writes_nothing(initialized, glob):  # AC19
     assert result.code == 3, result.err
     assert result.json()["error"]["code"] == "bad-scope"
     assert not list(initialized.adr_dir.glob("0002-*"))
+
+
+def test_scope_edits_an_existing_adr(initialized):
+    path = initialized.write_adr(2, "pool", scope=["src/db/**"], body="Keep me.\n")
+    assert initialized.adr("scope", "2").out.strip() == "0002 Pool: src/db/**"
+    assert initialized.adr("scope", "2", "--add", "migrations/**").code == 0
+    assert initialized.adr("scope", "2", "--json").json()["scope"] == [
+        "src/db/**",
+        "migrations/**",
+    ]
+    assert initialized.adr("scope", "2", "--remove", "src/db/**").code == 0
+    assert initialized.adr("scope", "2", "--set", "src/**", "lib/**").code == 0
+    assert initialized.adr("scope", "2", "--json").json()["scope"] == ["src/**", "lib/**"]
+    assert initialized.adr("scope", "2", "--set").code == 0
+    assert initialized.adr("scope", "2", "--json").json()["scope"] == []
+    text = path.read_text()
+    assert "scope:" not in text and "Keep me." in text
+
+
+def test_scope_add_is_idempotent_and_prints_without_writing(initialized):
+    path = initialized.write_adr(2, "pool", scope=["src/db/**"])
+    before = path.read_bytes()
+    assert initialized.adr("scope", "2").code == 0
+    assert initialized.adr("scope", "2", "--add", "src/db/**").code == 0
+    assert path.read_bytes() == before
+
+
+def test_scope_rejects_a_bad_glob_and_leaves_the_file_alone(initialized):
+    path = initialized.write_adr(2, "pool", scope=["src/db/**"])
+    before = path.read_bytes()
+    result = initialized.adr("scope", "2", "--add", "/abs/**", "--json")
+    assert result.code == 3 and result.json()["error"]["code"] == "bad-scope"
+    assert path.read_bytes() == before
+
+
+def test_scope_edits_are_mutually_exclusive(initialized):
+    initialized.write_adr(2, "pool", scope=["src/db/**"])
+    result = initialized.adr("scope", "2", "--add", "a/**", "--set", "b/**")
+    assert result.code == 2

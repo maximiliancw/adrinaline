@@ -30,6 +30,7 @@ Human output is coloured on a terminal; it is plain when stdout is not a TTY, wh
 | `index` | | print a Markdown index table |
 | `accept REF` / `reject REF` / `deprecate REF` | `--force` allows any transition | set an ADR's status |
 | `review REF` | `--until DATE` also sets `review-by` | record that an ADR was reviewed today (`reviewed: <today>`) |
+| `scope REF` | `--add GLOB...`, `--remove GLOB...`, `--set GLOB...` (no GLOB clears); mutually exclusive; without one, print the scope | print or edit the `scope` globs of an existing ADR, rewriting only the frontmatter `scope:` key |
 | `supersede OLD --by NEW` | `--force` supersedes an ADR that is not accepted | mark OLD as superseded by NEW |
 | `link REF RELATION REF` / `unlink …` | `RELATION` is `amends`, `depends-on` or `relates-to` | add a relation (first ADR only), or remove one (`relates-to` wherever it is stored) |
 | `graph [REF]` | `--relation R...`, `--depth N` (default: unlimited), `--reverse`, `--format text\|mermaid\|dot\|json`, `--rank` (a usage error with `mermaid` or `dot` unless `--json`) | render the ADR graph |
