@@ -277,6 +277,11 @@ def iso_date(value: str) -> dt.date:
         raise AdrError("bad-date", f"{value!r} is not an ISO date (YYYY-MM-DD)") from exc
 
 
+def _require_relative_scope(globs: list[str]) -> None:
+    if (bad := bad_scope(globs)) is not None:
+        raise AdrError("bad-scope", f"scope glob must be repository-relative: {bad}")
+
+
 def cmd_new(ctx: Ctx) -> None:
     """Create an ADR: proposed, or accepted with `--accepted`. Without a title it prompts.
 
@@ -320,8 +325,7 @@ def cmd_new(ctx: Ctx) -> None:
         for relation, dsts in targets.items():
             for dst in dsts:
                 repo.check_acyclic(graph, relation, number, dst.number)
-    if (bad := bad_scope(args.scope)) is not None:
-        raise AdrError("bad-scope", f"scope glob must be repository-relative: {bad}")
+    _require_relative_scope(args.scope)
     review_by = iso_date(args.review_by) if args.review_by else None
     body = None
     if args.body_file == "-":
@@ -508,17 +512,14 @@ def cmd_scope(ctx: Ctx) -> None:
     globs = list(adr.scope)
     if args.set is not None:
         globs = args.set
-    elif args.add or args.remove:
-        globs = [g for g in globs if g not in set(args.remove)] + args.add
+    elif args.remove:
+        globs = [g for g in globs if g not in set(args.remove)]
+    elif args.add:
+        globs = globs + args.add
     globs = list(dict.fromkeys(globs))
-    if (bad := bad_scope(globs)) is not None:
-        raise AdrError("bad-scope", f"scope glob must be repository-relative: {bad}")
+    _require_relative_scope(globs)
     if mutating and globs != list(adr.scope):
-        adr.scope = globs
-        if adr.scope:
-            adr.meta["scope"] = flow(adr.scope)
-        else:
-            adr.meta.pop("scope", None)
+        repo.set_scope(adr, globs)
         repo.save(adr)
     text = f"{adr.id} {adr.title}: " + (", ".join(adr.scope) if adr.scope else "no scope")
     ctx.out.result(adr_dict(adr, ctx.out), text)
