@@ -1,0 +1,52 @@
+name: release-watchdog
+
+# An unanswered approval on the `release` environment holds the `release` concurrency
+# group, so every later release run sits `pending` and is cancelled by the next push:
+# releases stall silently and no new approval request ever arrives. On 2026-12-06 a
+# `waiting` run blocked four days of releases this way.
+#
+# This cancels a `waiting` run that has blocked a newer `pending` run for longer than
+# MAX_AGE_HOURS, which frees the group; the pending run then reaches its own approval
+# gate. A `waiting` run has pushed no tag, so cancelling it leaves nothing behind
+# (ADR 0007: "a rejected or expired approval leaves no tag and no package").
+on:
+  schedule:
+    - cron: "17 * * * *"  # hourly, off the hour: the top of the hour is the runner rush
+  workflow_dispatch:
+    inputs:
+      max_age_hours:
+        description: Cancel a release run that has waited for approval this long
+        default: "24"
+
+permissions:
+  actions: write  # cancel runs
+
+concurrency:
+  group: release-watchdog
+  cancel-in-progress: true
+
+jobs:
+  unwedge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_AGE_HOURS: ${{ inputs.max_age_hours || '24' }}
+        run: |
+          set -eu
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs"
+          pending=$(gh api "$runs?status=pending&per_page=100" --jq '.workflow_runs | length')
+          if [ "$pending" = 0 ]; then
+            echo "no pending release run: nothing is blocked, leaving approvals alone"
+            exit 0
+          fi
+          cutoff=$(( $(date -u +%s) - MAX_AGE_HOURS * 3600 ))
+          gh api "$runs?status=waiting&per_page=100" \
+            --jq '.workflow_runs[] | "\(.id) \(.created_at)"' |
+          while read -r id created; do
+            if [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ]; then
+              echo "cancelling release run $id: waiting for approval since $created"
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel"
+            fi
+          done
