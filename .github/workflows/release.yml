@@ -108,7 +108,12 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
-        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+        run: |
+          # Create the ref, and on failure accept it only if it already points at
+          # the commit we meant to tag: a re-run must converge, a ref pointing
+          # somewhere else must still fail loudly (#123).
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" --jq .object.sha | grep -qx "$GITHUB_SHA"
 
   publish:
     needs: tag
@@ -164,4 +169,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md sbom.cdx.json provenance.sigstore.json
+        run: |
+          # Converge on a re-run: an attempt that failed while attaching assets
+          # left the release object behind, and `gh release create` has no
+          # --clobber (#123). Assets are attached separately so a partial upload
+          # is repaired rather than fatal.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber sbom.cdx.json provenance.sigstore.json
