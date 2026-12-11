@@ -410,6 +410,16 @@ def set_relation(adr: Adr, name: str, numbers: Iterable[int], skip: Iterable[int
         adr.meta.pop(name, None)
 
 
+def set_scope(adr: Adr, globs: list[str]) -> None:
+    """Set the `scope` globs in memory, dropping the key when the list is empty; the caller
+    saves."""
+    adr.scope = list(globs)
+    if adr.scope:
+        adr.meta["scope"] = flow(adr.scope)
+    else:
+        adr.meta.pop("scope", None)
+
+
 def set_status(adr: Adr, status: Status, today: dt.date) -> None:
     """Set the status and reset `date` to `today`, in memory only; the caller saves."""
     adr.status = status

@@ -121,7 +121,7 @@ def test_bad_scope_exits_3_and_writes_nothing(initialized, glob):  # AC19
     assert not list(initialized.adr_dir.glob("0002-*"))
 
 
-def test_scope_edits_an_existing_adr(initialized):
+def test_scope_edits_an_existing_adr(initialized):  # AC54
     path = initialized.write_adr(2, "pool", scope=["src/db/**"], body="Keep me.\n")
     assert initialized.adr("scope", "2").out.strip() == "0002 Pool: src/db/**"
     assert initialized.adr("scope", "2", "--add", "migrations/**").code == 0
@@ -132,13 +132,15 @@ def test_scope_edits_an_existing_adr(initialized):
     assert initialized.adr("scope", "2", "--remove", "src/db/**").code == 0
     assert initialized.adr("scope", "2", "--set", "src/**", "lib/**").code == 0
     assert initialized.adr("scope", "2", "--json").json()["scope"] == ["src/**", "lib/**"]
+    assert initialized.adr("scope", "2", "--set", "src/**", "src/**").code == 0
+    assert initialized.adr("scope", "2", "--json").json()["scope"] == ["src/**"]
     assert initialized.adr("scope", "2", "--set").code == 0
     assert initialized.adr("scope", "2", "--json").json()["scope"] == []
     text = path.read_text()
     assert "scope:" not in text and "Keep me." in text
 
 
-def test_scope_add_is_idempotent_and_prints_without_writing(initialized):
+def test_scope_add_is_idempotent_and_prints_without_writing(initialized):  # AC54
     path = initialized.write_adr(2, "pool", scope=["src/db/**"])
     before = path.read_bytes()
     assert initialized.adr("scope", "2").code == 0
@@ -146,7 +148,7 @@ def test_scope_add_is_idempotent_and_prints_without_writing(initialized):
     assert path.read_bytes() == before
 
 
-def test_scope_rejects_a_bad_glob_and_leaves_the_file_alone(initialized):
+def test_scope_rejects_a_bad_glob_and_leaves_the_file_alone(initialized):  # AC54
     path = initialized.write_adr(2, "pool", scope=["src/db/**"])
     before = path.read_bytes()
     result = initialized.adr("scope", "2", "--add", "/abs/**", "--json")
@@ -154,7 +156,7 @@ def test_scope_rejects_a_bad_glob_and_leaves_the_file_alone(initialized):
     assert path.read_bytes() == before
 
 
-def test_scope_edits_are_mutually_exclusive(initialized):
+def test_scope_edits_are_mutually_exclusive(initialized):  # AC54
     initialized.write_adr(2, "pool", scope=["src/db/**"])
     result = initialized.adr("scope", "2", "--add", "a/**", "--set", "b/**")
     assert result.code == 2
