@@ -29,11 +29,13 @@ from adrinaline.output import (
     EXIT_FINDINGS,
     EXIT_OK,
     Out,
+    UnknownField,
     adr_dict,
     error,
     finding_row,
     github_annotation,
     gitlab_report,
+    project,
 )
 
 AGENT_HINT = "Agents: run `adr prime` first, then `adr instructions`. Every command accepts --json."
@@ -93,7 +95,11 @@ def list_line(adr: Adr, out: Out) -> str:
 
 
 def show_text(
-    adr: Adr, relations: dict[str, list[int]], by_number: dict[int, Adr], out: Out
+    adr: Adr,
+    relations: dict[str, list[int]],
+    by_number: dict[int, Adr],
+    out: Out,
+    body: bool = True,
 ) -> str:
     lines = [
         f"{adr.id} {adr.title}" + (" (provisional number)" if adr.provisional else ""),
@@ -120,7 +126,9 @@ def show_text(
             for n in numbers
         ]
         lines.append(f"{name}: " + "; ".join(labels))
-    lines += [f"path: {out.rel(adr.path)}", "", adr.body.strip()]
+    lines.append(f"path: {out.rel(adr.path)}")
+    if body:
+        lines += ["", adr.body.strip()]
     return "\n".join(lines)
 
 
@@ -249,6 +257,13 @@ def positive_int(value: str) -> int:
     return n
 
 
+def field_names(value: str) -> list[str]:
+    names = [name.strip() for name in value.split(",") if name.strip()]
+    if not names:
+        raise argparse.ArgumentTypeError("at least one field name")
+    return names
+
+
 def nonblank(value: str) -> str:
     if not value.strip():
         raise argparse.ArgumentTypeError("must not be blank")
@@ -345,16 +360,18 @@ def cmd_show(ctx: Ctx) -> None:
     adrs = ctx.load().adrs
     adr = repo.resolve(adrs, ctx.args.ref)
     if ctx.args.raw:
-        ctx.out.result({"path": ctx.out.rel(adr.path), "text": adr.text}, adr.text)
+        raw = {"path": ctx.out.rel(adr.path), "text": adr.text}
+        ctx.out.result(project(raw, ctx.args.fields), adr.text)
         return
     graph = AdrGraph(adrs)
     relations = graph.related(adr.number)
     extra = {}
     if relations.get("superseded-by"):
         extra["successor"] = graph.successor(adr.number)
+    body = not ctx.args.no_body
     ctx.out.result(
-        adr_dict(adr, ctx.out, relations=relations, body=True, **extra),
-        show_text(adr, relations, graph.nodes, ctx.out),
+        project(adr_dict(adr, ctx.out, relations=relations, body=body, **extra), ctx.args.fields),
+        show_text(adr, relations, graph.nodes, ctx.out, body=body),
     )
 
 
@@ -452,7 +469,8 @@ def cmd_list(ctx: Ctx) -> None:
         and (not args.tag or set(args.tag) & set(adr.tags))
     ]
     ctx.out.result(
-        [adr_dict(a, ctx.out) for a in adrs], "\n".join(list_line(a, ctx.out) for a in adrs)
+        [project(adr_dict(a, ctx.out), args.fields) for a in adrs],
+        "\n".join(list_line(a, ctx.out) for a in adrs),
     )
 
 
@@ -844,10 +862,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("show", cmd_show, "show one ADR", reads_=True)
     p.add_argument("ref")
     p.add_argument("--raw", action="store_true", help="print the file verbatim")
+    p.add_argument("--no-body", action="store_true", help="omit the Markdown body")
+    p.add_argument("--fields", type=field_names, metavar="NAMES", help="JSON fields to keep")
 
     p = add("list", cmd_list, "list ADRs", reads_=True)
     p.add_argument("--status", action="append", choices=[s.value for s in Status])
     p.add_argument("--tag", action="append")
+    p.add_argument("--fields", type=field_names, metavar="NAMES", help="JSON fields to keep")
 
     add("index", cmd_index, "print a Markdown index table", reads_=True)
 
@@ -966,6 +987,10 @@ def main(
         parser.error("the following arguments are required: title")
     if args.func is cmd_instructions and args.ref and args.action not in ("accept", "review"):
         parser.error("REF needs `accept` or `review`")
+    if getattr(args, "fields", None) is not None and not args.json:
+        parser.error("--fields needs --json")
+    if args.func is cmd_show and args.raw and args.no_body:
+        parser.error("--raw and --no-body are mutually exclusive")
     cwd = (cwd or Path.cwd()).resolve()
     env = os.environ if env is None else env
     try:
@@ -978,6 +1003,8 @@ def main(
         )
         out = Out(json_mode=args.json, quiet=args.quiet, base=loc.root or cwd, color=color)
         return args.func(Ctx(args, loc, out, cwd)) or EXIT_OK
+    except UnknownField as exc:
+        parser.error(f"unknown field: {exc}")
     except AdrError as exc:
         return error(exc, args.json)
     except OSError as exc:

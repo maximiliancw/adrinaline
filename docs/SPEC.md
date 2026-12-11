@@ -539,8 +539,8 @@ Global flags: `--json` (machine output), `--dir PATH` (overrides §5),
 |---|---|
 | `adr init [--force] [--agents]` | Create the ADR dir, `.template.md` and `0001-record-architecture-decisions.md` (status `accepted`). Idempotent: existing files are left alone unless `--force`. Human output ends with a *Next steps* block (`adr new`, `adr prime`, `adr skill --install DIR` for each detected skill dir (§14) that has no skill); `--json` adds `"next"`. On a terminal (stdin and stdout are TTYs, no `--json`/`-q`) it then offers the agent wiring of §14 as two yes/no prompts; `--agents` performs both without asking. `--json` adds `"agents": {"instructions": path \| null, "skill": [paths]}` when wiring ran. |
 | `adr new [TITLE] [--accepted] [--force] [--tag T]... [--scope GLOB]... [--review-by DATE] [--supersedes REF]... [--amends REF]... [--depends-on REF]... [--relates-to REF]... [--body-file PATH\|-] [--edit]` | Allocate the next number (§10), render the template, write the file, apply relations. `--body-file` replaces the template body below the title (`-` reads stdin). `--edit` opens `$VISUAL`/`$EDITOR` afterwards. `--scope` sets a repository-relative glob in the `scope` list; absolute or `..` globs fail with `bad-scope` before any file is written. `--review-by` sets the review date (`bad-date` if not ISO). `--force` lets `--supersedes` target an ADR that is not `accepted`. Prints the new path. Without TITLE on a terminal (and without `--json`/`-q`), prompts for the title (until non-blank), then for `--supersedes` and `--scope` unless given; otherwise a missing TITLE is a usage error. Closed input at any prompt fails with `io`. |
-| `adr show REF [--raw]` | Show one ADR: metadata (including the review line: `review-by`, `reviewed`, `revisit-if` when set), resolved relation titles, body. `--raw` prints the file verbatim. |
-| `adr list [--status S]... [--tag T]...` | One line per ADR, ordered by number: number, status, date, title. |
+| `adr show REF [--raw] [--no-body] [--fields NAMES]` | Show one ADR: metadata (including the review line: `review-by`, `reviewed`, `revisit-if` when set), resolved relation titles, body. `--raw` prints the file verbatim. `--no-body` drops the Markdown body from both outputs (a usage error with `--raw`). `--fields` keeps only the named JSON keys, in the order given (see JSON output); a name the object does not carry is a usage error, as is an empty `--fields`. With `--raw` the object is `{"path", "text"}`. |
+| `adr list [--status S]... [--tag T]... [--fields NAMES]` | One line per ADR, ordered by number: number, status, date, title. `--fields` projects the JSON objects as on `show`. |
 | `adr index` | Print a Markdown table (number with link, title, status, date) for pasting into docs. |
 | `adr accept REF [--force]`, `adr reject REF [--force]`, `adr deprecate REF [--force]` | Status transitions (§7); `--force` allows any transition. |
 | `adr supersede OLD --by NEW [--force]` | Add `NEW supersedes OLD`, mark OLD `superseded`. `--force` allows an OLD that is not `accepted`. |
@@ -636,6 +636,9 @@ severity with the code the native parse gives for it (`no-frontmatter`, `missing
   `show` adds `"body"`, and `"successor"` (number at the end of the
   `superseded-by` chain) when the ADR is superseded. `new` adds `"skipped"`
   (`{"0003": "origin/main"}`: numbers taken on other refs, §10; `{}` if none).
+  `show --fields` and `list --fields` project the object onto the named keys,
+  in the order given; a name the object does not carry is a usage error
+  (exit 2), and `--fields` without `--json` is one too.
 - Lists are JSON arrays. `check` returns `{"ok": bool, "findings": […]}`.
 - `prime` returns `{"dir", "counts" (ADRs per status present), "foreign" (number
   of foreign ADRs), "in_force" (ADR
