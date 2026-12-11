@@ -78,16 +78,19 @@ jobs:
             fence "Workflow changes since $prev (should be empty unless you made them):" git diff --stat "$prev..HEAD" -- .github
             fence "Artifacts:" sha256sum dist/*
           } >> "$GITHUB_STEP_SUMMARY"
+      # One name per attempt: a re-run of this job reuses the run, and
+      # upload-artifact refuses a second upload under a name that already exists
+      # (#122, same shape as the #120 fix in docs.yml).
       - if: steps.next.outputs.tag
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist
+          name: dist-${{ github.run_attempt }}
           path: dist/
           if-no-files-found: error
       - if: steps.next.outputs.tag
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release
+          name: release-${{ github.run_attempt }}
           path: release/
           if-no-files-found: error
 
@@ -118,7 +121,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          name: dist-${{ github.run_attempt }}
           path: dist/
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -132,7 +135,7 @@ jobs:
         run: cp "$BUNDLE" provenance.sigstore.json  # Scorecard Signed-Releases looks for *.sigstore.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: provenance
+          name: provenance-${{ github.run_attempt }}
           path: provenance.sigstore.json
           if-no-files-found: error
       - run: uv publish
@@ -154,10 +157,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          name: release-${{ github.run_attempt }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: provenance
+          name: provenance-${{ github.run_attempt }}
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
