@@ -60,6 +60,7 @@ stdout is exactly one JSON document.
 
 - `adr list`: array of ADR objects.
 - `adr show REF`: one ADR object plus `"body"`.
+- `--fields number,status` on `show` and `list` keeps only the named keys, in the order given (a name the object does not carry is a usage error, exit 2); `show --no-body` drops `"body"` and the Markdown body from the text output.
 - ADR object: `{"number": 7, "id": "0007", "slug": "...", "title": "...", "status": "...", "date": "YYYY-MM-DD", "path": "docs/adr/0007-....md", "format": "native", "provisional": false, "tags": [], "scope": [], "review-by": null, "reviewed": null, "revisit-if": null, "relations": {"supersedes": [3]}, "meta": {}}`. `relations` includes derived inverses; `meta` holds other keys.
 - `adr check`: `{"ok": bool, "findings": [{"code": "...", "severity": "error|warning|note", "path": "...", "message": "..."}]}`; with `--fix` it adds `"fixed": [{"code": "...", "path": "...", "message": "..."}]`.
 - Errors: `{"error": {"code": "not-found", "message": "...", "details": {}}}`.

@@ -152,6 +152,21 @@ def adr_dict(
     return data | extra
 
 
+class UnknownField(Exception):
+    """A `--fields` name that the object being printed does not carry."""
+
+
+def project(data: dict[str, Any], fields: list[str] | None) -> dict[str, Any]:
+    """Keep only `fields`, in the order given. A name `data` lacks raises UnknownField, so a typo
+    is a usage error rather than a silently missing key."""
+    if not fields:
+        return data
+    missing = [f for f in fields if f not in data]
+    if missing:
+        raise UnknownField(", ".join(missing))
+    return {f: data[f] for f in fields}
+
+
 def error(err: AdrError, json_mode: bool) -> int:
     """Report `err`: a JSON envelope on stdout, or `adr: code: message` on stderr. Returns the
     domain exit code (3)."""

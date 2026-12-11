@@ -156,6 +156,33 @@ def test_show_raw_and_skill_are_verbatim(initialized):
     assert skill.startswith("---\nname: adr\n") and not skill.endswith("\n\n")
 
 
+def test_show_no_body_drops_the_markdown(initialized):
+    body = initialized.path_of(1).read_text().split("---", 2)[2].strip()
+    assert body in initialized.adr("show", "1").out
+    text = initialized.adr("show", "1", "--no-body").out
+    assert text.startswith("0001 Record architecture decisions\n")
+    assert body not in text and text.rstrip().endswith(".md")
+    assert "body" not in initialized.adr("show", "1", "--json", "--no-body").json()
+    assert initialized.adr("show", "1", "--raw", "--no-body").code == 2
+
+
+def test_fields_projects_json_and_rejects_unknown_names(initialized):
+    initialized.adr("new", "Use PostgreSQL", "--tag", "db")
+    full = initialized.adr("list", "--json").json()
+    projected = initialized.adr("list", "--json", "--fields", "number,status").json()
+    assert [set(a) for a in projected] == [{"number", "status"}] * 2
+    assert all(set(a) <= set(full[0]) for a in projected)
+    one = initialized.adr("show", "2", "--json", "--fields", "number,title").json()
+    assert one == {"number": 2, "title": "Use PostgreSQL"}
+    ordered = initialized.adr("show", "2", "--json", "--fields", "status,number").json()
+    assert list(ordered) == ["status", "number"]
+    assert initialized.adr("list", "--json", "--fields", "nope").code == 2
+    assert initialized.adr("list", "--json", "--fields", "").code == 2
+    assert initialized.adr("show", "2", "--raw", "--json", "--fields", "nope").code == 2
+    assert initialized.adr("list", "--fields", "number").code == 2
+    assert initialized.adr("show", "2", "--json", "--no-body", "--fields", "body").code == 2
+
+
 def test_missing_directory_is_a_domain_error(ws):
     result = ws.adr("list", "--json")
     assert result.code == 3 and result.json()["error"]["code"] == "no-adr-dir"

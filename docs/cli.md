@@ -25,8 +25,8 @@ Human output is coloured on a terminal; it is plain when stdout is not a TTY, wh
 |---|---|---|
 | `init` | `--force` overwrites the template and ADR 0001 (refused with `not-imported` when 0001 is a foreign ADR); `--agents` adds the `adr prime` line to `AGENTS.md` and installs the skill into the skill dir of each detected agent (`.claude/skills/adr` for Claude Code, also detected by `~/.claude/CLAUDE.md`, `.agents/skills/adr` for Codex, Cursor and Copilot) without asking | create the ADR directory, template and ADR 0001, print the next steps; on a terminal, offer to wire the coding agent |
 | `new [TITLE]` | `--accepted`, `--tag TAG...`, `--scope GLOB...`, `--review-by DATE`, `--body-file PATH` (`-` = stdin), `--edit`, `--supersedes REF...`, `--amends REF...`, `--depends-on REF...`, `--relates-to REF...`, `--force` supersedes ADRs that are not accepted | create a new ADR; on a terminal without TITLE, prompt for title, supersedes and scope |
-| `show REF` | `--raw` prints the file verbatim | show one ADR |
-| `list` | `--status STATUS...`, `--tag TAG...` | list ADRs |
+| `show REF` | `--raw` prints the file verbatim; `--no-body` omits the Markdown body; `--fields NAMES` keeps only those JSON keys | show one ADR |
+| `list` | `--status STATUS...`, `--tag TAG...`, `--fields NAMES` keeps only those JSON keys | list ADRs |
 | `index` | | print a Markdown index table |
 | `accept REF` / `reject REF` / `deprecate REF` | `--force` allows any transition | set an ADR's status |
 | `review REF` | `--until DATE` also sets `review-by` | record that an ADR was reviewed today (`reviewed: <today>`) |
