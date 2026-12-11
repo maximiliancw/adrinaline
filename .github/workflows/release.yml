@@ -47,14 +47,25 @@ jobs:
           next=$(uv run --locked --only-group release cz bump --get-next --yes)
           code=$?
           set -e
-          if [ "$code" = 21 ]; then exit 0; fi  # nothing to release
-          [ "$code" = 0 ] || exit "$code"
-          echo "tag=v$next" >> "$GITHUB_OUTPUT"
+          case "$code" in
+            0)  echo "tag=v$next" >> "$GITHUB_OUTPUT" ;;
+            21) exit 0 ;;  # commits, but none warrants a bump
+            3)  # HEAD is already tagged, so this release exists: a dispatch resumes it (#121)
+                tag=$(git describe --tags --exact-match HEAD)
+                http=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/adrinaline/${tag#v}/json")
+                case "$http" in
+                  200) echo "::notice::$tag is already on PyPI; nothing to release"; exit 0 ;;
+                  404) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;  # half-published: resume it
+                  *)   echo "::error::PyPI answered $http for $tag"; exit 1 ;;
+                esac ;;
+            *)  exit "$code" ;;
+          esac
       - if: steps.next.outputs.tag
         env:
           TAG: ${{ steps.next.outputs.tag }}
         run: |
-          git tag "$TAG"  # local only, so hatch-vcs builds this version
+          # Local only, so hatch-vcs builds this version. A resumed release already has it.
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG"
           uv build
           mkdir release
           uv run --locked --only-group release cz changelog "$TAG" --dry-run > release/notes.md
