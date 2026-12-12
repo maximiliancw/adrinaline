@@ -137,7 +137,7 @@ def test_scope_edits_an_existing_adr(initialized):  # AC54
     assert initialized.adr("scope", "2", "--set").code == 0
     assert initialized.adr("scope", "2", "--json").json()["scope"] == []
     text = path.read_text()
-    assert "scope:" not in text and "Keep me." in text
+    assert "scope:" not in text and text.endswith("---\n# Pool\n\nKeep me.\n")
 
 
 def test_scope_add_is_idempotent_and_prints_without_writing(initialized):  # AC54
@@ -160,3 +160,11 @@ def test_scope_edits_are_mutually_exclusive(initialized):  # AC54
     initialized.write_adr(2, "pool", scope=["src/db/**"])
     result = initialized.adr("scope", "2", "--add", "a/**", "--set", "b/**")
     assert result.code == 2
+
+
+@pytest.mark.parametrize("option", ["--add", "--remove", "--set"])
+def test_scope_rejects_a_blank_glob(initialized, option):  # AC54
+    path = initialized.write_adr(2, "pool", scope=["src/db/**"])
+    before = path.read_bytes()
+    assert initialized.adr("scope", "2", option, " ").code == 2
+    assert path.read_bytes() == before
