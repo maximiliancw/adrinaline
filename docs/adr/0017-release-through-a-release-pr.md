@@ -1,9 +1,10 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-12
 tags: [release]
 scope: [.github/workflows/release.yml, release-please-config.json, .release-please-manifest.json]
 relates-to: [6, 7]
+supersedes: [6, 7]
 ---
 # Release through a release PR
 

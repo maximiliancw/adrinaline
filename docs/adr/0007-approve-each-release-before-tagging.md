@@ -1,8 +1,9 @@
 ---
-status: accepted
-date: 2026-10-26
+status: superseded
+date: 2026-12-12
 scope: [.github/workflows/release.yml]
 amends: [6]
+superseded-by: [17]
 ---
 # Approve each release before tagging
 

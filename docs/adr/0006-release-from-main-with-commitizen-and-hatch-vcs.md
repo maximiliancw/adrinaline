@@ -1,8 +1,9 @@
 ---
-status: accepted
-date: 2026-10-26
+status: superseded
+date: 2026-12-12
 tags: [release]
 depends-on: [2]
+superseded-by: [17]
 ---
 # Release from main with commitizen and hatch-vcs
 
