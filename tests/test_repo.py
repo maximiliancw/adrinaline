@@ -314,3 +314,11 @@ def test_rewrite_links_matches_whole_file_names_only():
         "[a](13-x.md) [b](0003-x.md)",
         ["3-x.md"],
     )
+
+
+def test_broken_date_named_file_takes_no_provisional_number():
+    items = [
+        (Path("2021-01-01-a.md"), "---\nstatus: x: y\n---\n# A\n"),
+        (Path("2021-02-01-b.md"), "# B\n\nStatus: accepted\nDate: 2021-02-01\n"),
+    ]
+    assert [a.number for a in repo.parse_all(items).adrs] == [1]

@@ -47,7 +47,6 @@ KEYWORDS = {
 """Relation phrase -> (relation, True when it is stored on the referenced ADR instead)."""
 
 MAKERS = ("decision-makers", "deciders", "decision makers")
-_HANDLED = {"status", "date", "tags", "related", *MAKERS, *STORED_RELATIONS}
 
 _KEYWORD = re.compile(
     r"\b(" + "|".join(sorted(map(re.escape, KEYWORDS), key=len, reverse=True)) + r")\b", re.I
@@ -133,18 +132,13 @@ def broken_frontmatter(text: str) -> bool:
     """A file that starts with `---` but whose frontmatter block does not parse. That is a native
     ADR with a mistake in it, never a foreign file: reading it leniently would take a status and
     relations out of a line the author got wrong, and apply them to the graph."""
-    try:
-        split(text)
-    except FrontmatterMissing:
-        return False
-    except FrontmatterError:
-        return True
-    return False
+    return _split(text)[1] != []
 
 
-def _split(text: str) -> tuple[CommentedMap, list[tuple[int, str]], str, int]:
+def _split(text: str) -> tuple[CommentedMap, list[tuple[int, str]] | None, str, int]:
     """(the frontmatter, empty unless it is valid YAML; the numbered lines of a frontmatter block
-    that is not valid YAML; the body; the line number where the body starts)."""
+    that does not parse, for `native_shaped`, or None when it is unterminated; the body; the line
+    number where the body starts). The lines are `[]` when the frontmatter parses or is missing."""
     try:
         meta, body = split(text)
     except FrontmatterMissing:
@@ -153,7 +147,7 @@ def _split(text: str) -> tuple[CommentedMap, list[tuple[int, str]], str, int]:
         lines = text.splitlines(keepends=True)
         end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip("\r\n") == "---"), None)
         if end is None:
-            return CommentedMap(), [], text, 1
+            return CommentedMap(), None, text, 1
         raw = [(i + 1, lines[i].rstrip("\r\n")) for i in range(1, end)]
         return CommentedMap(), raw, "".join(lines[end + 1 :]), end + 2
     return meta, [], body, len(text[: len(text) - len(body)].splitlines()) + 1
@@ -221,13 +215,6 @@ def _pairs(line: str, whole: bool = False) -> list[tuple[str, str]]:
     if whole and not all(matches):
         return []
     return [(m[1].strip().lower(), m[2].strip()) for m in matches if m]
-
-
-def _raw_pairs(line: str) -> list[tuple[str, str]]:
-    """The `key: value` pair of a frontmatter line that is not valid YAML, split at the first
-    colon only, so the value stays whole (`title: A | B`, `status: superseded: [..](..)`)."""
-    match = _PAIR.fullmatch(line)  # unstripped: an indented line belongs to a nested value
-    return [(match[1].lower(), match[2].strip())] if match else []
 
 
 def _numbers(value: str, names: Mapping[str, int]) -> set[int]:
@@ -507,43 +494,29 @@ def extract(
     added them; it is called only when the file names no date. `names` maps the file names of
     date-named files to their numbers, provisional or their own, so links to them resolve."""
     names = names or {}
-    front, raw, body, start = _split(text)
+    meta, raw, body, start = _split(text)
+    if raw != []:  # broken frontmatter, a native ADR with a mistake: read nothing out of it
+        x = Extraction(number_of(path.name), stem_of(path.name), "", CommentedMap(), text)
+        x.problems.append("the frontmatter block does not parse; fix the YAML by hand")
+        return x
     h1 = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), "")
     header, status_lines, section = _sections(body, start)
-    raw_pairs = [(n, key, value) for n, line in raw for key, value in _raw_pairs(line)]
-    pairs = raw_pairs + [(n, key, value) for n, line in header for key, value in _pairs(line)]
-    meta = front
-    problems: list[str] = []
-    if raw:  # keep the other keys of a frontmatter block that is not valid YAML
-        for i, (_, line) in enumerate(raw):
-            for key, value in _raw_pairs(line):
-                nested = not value and any(
-                    following[1][:1].isspace() or following[1].startswith("- ")
-                    for following in raw[i + 1 : i + 2]
-                )
-                if nested:
-                    problems.append(
-                        f"frontmatter is not valid YAML and `{key}` holds a nested value; "
-                        "fix the YAML by hand"
-                    )
-                elif key not in _HANDLED:
-                    meta[key] = value.strip("\"'")
+    pairs = [(n, key, value) for n, line in header for key, value in _pairs(line)]
     x = Extraction(
-        number=_number(path.name, front, pairs, h1) or names.get(path.name),
+        number=_number(path.name, meta, pairs, h1) or names.get(path.name),
         stem=stem_of(path.name),
         title=_TITLE_PREFIX.sub("", h1) or h1,
         meta=meta,
         body=body,
     )
-    x.problems += problems
     if not x.title:
         x.problems.append("no `# ` title heading")
     relations: dict[str, set[int]] = {name: set() for name in STORED_RELATIONS}
     amended_by: set[int] = set()
 
     candidates: list[tuple[str, str]] = []
-    if front.get("status") is not None:
-        candidates.append((str(front["status"]), "frontmatter"))
+    if meta.get("status") is not None:
+        candidates.append((str(meta["status"]), "frontmatter"))
     candidates += [(value, f"line {n}") for n, key, value in pairs if key == "status"]
     if status_lines:
         candidates.append((status_lines[0][1], f"line {status_lines[0][0]}"))
@@ -570,8 +543,8 @@ def extract(
                     break
 
     dated: list[tuple[Any, str]] = []
-    if "date" in front:
-        dated.append((front["date"], "frontmatter"))
+    if "date" in meta:
+        dated.append((meta["date"], "frontmatter"))
     dated += [(value, f"line {n}") for n, key, value in pairs if key == "date"]
     dated += candidates
     date = next(((d, s) for v, s in dated if (d := _iso(v)) is not None), None)
@@ -587,16 +560,16 @@ def extract(
     else:
         x.sources["date"] = date[1]
 
-    front_makers = next((front[k] for k in MAKERS if front.get(k) is not None), None)
+    front_makers = next((meta[k] for k in MAKERS if meta.get(k) is not None), None)
     line_makers = _first(pairs, *MAKERS)
     line_tags = _first(pairs, "tags")
     makers = front_makers or (line_makers[1] if line_makers else None)
-    tags = front.get("tags") or (line_tags[1] if line_tags else None)
+    tags = meta.get("tags") or (line_tags[1] if line_tags else None)
 
     checks = (  # frontmatter wins; a metadata line with another value is a conflict
-        ("date", front.get("date"), _first(pairs, "date"), _iso),
+        ("date", meta.get("date"), _first(pairs, "date"), _iso),
         ("decision-makers", front_makers, line_makers, _names),
-        ("tags", front.get("tags"), line_tags, _names),
+        ("tags", meta.get("tags"), line_tags, _names),
     )
     for field_name, mine, line, norm in checks:
         if mine and line and norm(mine) != norm(line[1]) and norm(line[1]):
@@ -606,9 +579,8 @@ def extract(
             )
 
     for key in (*STORED_RELATIONS, "related"):
-        value = front.get(key)
+        value = meta.get(key)
         items = value if isinstance(value, list) else [] if value is None else [value]
-        items += [v for _, k, v in raw_pairs if k == key]
         name = "relates-to" if key == "related" else key
         for item in items:
             if isinstance(item, int) and not isinstance(item, bool):
@@ -619,7 +591,7 @@ def extract(
     status_at.update((n, _partial(value)) for n, value in status_lines[:1])
     for value, _ in candidates:
         _scan(value, relations, amended_by, names, _partial(value))
-    for n, line in [*raw, *_groups(header), *status_lines]:
+    for n, line in [*_groups(header), *status_lines]:
         if not line.lstrip().startswith("#"):
             _scan(_plain(line), relations, amended_by, names, status_at.get(n, False))
 
