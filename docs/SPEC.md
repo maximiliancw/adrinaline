@@ -240,12 +240,12 @@ One pure extractor (`extract.py`) reads each field from the first source that ha
 
 **Sources**, in this order:
 
-1. Frontmatter: a leading `---` block. If it is not valid YAML or not a mapping, its lines are
-   read as metadata lines (source 2) instead, each line split at its first colon, so values stay
-   whole (`title: A | B`); relation keys there take numbers (`3`, `[3, 4]`) or references. It is
-   fatal only when the file is not native-shaped and its block does not parse: such a file is
-   broken (see "Native and foreign files") and contributes no field at all. In such a block a key
-   with an
+1. Frontmatter: a leading `---` block. If it is not valid YAML or not a mapping, the extractor
+   itself reads its lines as metadata lines (source 2) instead, each line split at its first
+   colon, so values stay whole (`title: A | B`); relation keys there take numbers (`3`, `[3, 4]`)
+   or references. The loader never gets that far: a file whose block does not parse is broken
+   whether or not it is native-shaped (see "Native and foreign files") and is not extracted, so
+   it contributes no field at all. In such a block a key with an
    empty value followed by indented or list lines holds a nested value the extractor cannot read:
    the file is broken (fix the YAML by hand). Other keys of the block are kept as they are.
 2. Metadata lines in the header: the body from its start up to the first heading that is neither
