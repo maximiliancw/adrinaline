@@ -89,24 +89,6 @@ CASES = {
         {"status": "accepted", "date": D(2025, 9, 14)},
         [],
     ),
-    "invalid-yaml-frontmatter": (
-        "0050-even-spacing.md",
-        '---\nid: ADR-0050\ntitle: "Even spacing"\nstatus: superseded: [ADR-0064](./0064-x.md)\n'
-        "date: 2026-11-13\nsupersedes: [ADR-0048](./0048-y.md)\ntags: [core, worldgen]\n---\n\n"
-        "# ADR-0050: Even spacing\n\n## Context\n",
-        50,
-        "Even spacing",
-        {
-            "status": "superseded",
-            "date": D(2026, 11, 13),
-            "superseded-by": [64],
-            "supersedes": [48],
-            "tags": ["core", "worldgen"],
-            "id": "ADR-0050",
-            "title": "Even spacing",
-        },
-        [],
-    ),
     "compound-status": (
         "0004-use-a-gateway.md",
         "# 0004: Use a gateway\n\nStatus: accepted; context amended by 0008 (gateway change); "
@@ -440,6 +422,15 @@ def test_broken_frontmatter(text, broken):
     assert broken_frontmatter(text) is broken
 
 
+def test_broken_frontmatter_yields_no_status_or_relations():
+    """#116, #130: a block that does not parse contributes nothing, whoever calls `extract`."""
+    text = "---\nstatus: superseded: [ADR-0064](./0064-x.md)\nsupersedes: 3\n---\n# X\n"
+    x = run("0050-x.md", text)
+    assert x.number == 50
+    assert x.problems == ["the frontmatter block does not parse; fix the YAML by hand"]
+    assert "status" not in x.meta and not set(x.meta) & {"superseded-by", "supersedes"}
+
+
 def test_frontmatter_and_line_disagreeing_on_date_makers_or_tags_are_conflicts():
     text = (
         "---\ndate: 2020-01-01\ndeciders: Ada\ntags: [a, b]\nstatus: accepted\n---\n# Use C\n\n"
@@ -464,17 +455,6 @@ def test_relations_come_from_metadata_not_prose():
     assert "supersedes" not in run("0013-p.md", later).meta
 
 
-def test_invalid_yaml_frontmatter_keeps_word_keys_and_flags_nested_values():
-    text = (
-        "---\nstatus: accepted: yes\nowner_team: core\njira-id2: X-1\nauthors:\n  - Ada\n"
-        "date: 2020-01-01\n---\n# T\n"
-    )
-    x = run("0014-p.md", text)
-    assert x.meta["owner_team"] == "core" and x.meta["jira-id2"] == "X-1"
-    assert "authors" not in x.meta
-    assert any("`authors`" in p and "nested" in p for p in x.problems)
-
-
 def test_number_from_id_must_be_the_whole_value():
     assert run("use-x.md", "---\nid: 8f14e45f-ceea\n---\n# Use X\n").number is None
     assert run("use-x.md", "---\nadr: 5\n---\n# Use X\n").number == 5
@@ -493,17 +473,6 @@ def test_extraction_is_linear_on_long_whitespace_runs(line):
     run("0001-a.md", f"# T\n\n{line}\n- Status: accepted\n- Date: 2020-01-01\n")
     run("0002-a.md", f"{line}\n\n- Status: accepted\n- Date: 2020-01-01\n")
     assert time.perf_counter() - start < 1.0
-
-
-def test_invalid_yaml_frontmatter_values_stay_whole():
-    text = (
-        "---\nstatus: accepted: yes\ndate: 2020-01-01\ntitle: A | B · C\n"
-        "supersedes: [3, 4]\nrelated: 5\n---\n# T\n"
-    )
-    x = run("0015-p.md", text)
-    assert x.meta["status"] == "accepted"
-    assert x.meta["title"] == "A | B · C"
-    assert x.meta["supersedes"] == [3, 4] and x.meta["relates-to"] == [5]
 
 
 def test_partial_supersession_in_an_accepted_status_is_an_amendment():
@@ -540,7 +509,6 @@ def test_date_named_file_takes_its_date_and_resolves_links_through_names():
         ("crlf", "# Use a cache\r\n\r\n## Context and Problem Statement\r\n\r\nText.\r\n"),
         ("log4brains-template", "# Use Z\n\n## Context\n"),
         ("status-section-with-date", "# Use a port\n\n### Context\nText.\n"),
-        ("invalid-yaml-frontmatter", "\n# Even spacing\n\n## Context\n"),
         ("blockquote-header", "\n# Data store\n\n## Context\n"),
         ("table", "# Use T\n\n## Context\n"),
         (
@@ -623,15 +591,8 @@ def test_deprecated_superseded_by_is_a_full_replacement():
     [("²", None), ("9" * 5000, None), ("0", None), ("[3, 4,]", [3, 4]), ('"7"', None)],
 )
 def test_relation_values_that_are_not_plain_numbers_never_crash(value, numbers):
-    text = f"---\nstatus: accepted: yes\ndate: 2020-01-01\nsupersedes: {value}\n---\n# T\n"
-    assert run("0001-a.md", text).meta.get("supersedes") == numbers
     text = f'---\nstatus: accepted\ndate: 2020-01-01\nsupersedes: "{value}"\n---\n# T\n'
-    run("0001-a.md", text)
-
-
-def test_invalid_yaml_frontmatter_keeps_keys_with_spaces():
-    x = run("0001-a.md", "---\ndecision makers: Ada, Grace\nstatus: accepted: yes\n---\n# T\n")
-    assert x.meta["decision-makers"] == ["Ada", "Grace"]
+    assert run("0001-a.md", text).meta.get("supersedes") == numbers
 
 
 def test_a_zero_number_in_the_name_is_still_dropped_from_the_stem():

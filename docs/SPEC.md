@@ -240,14 +240,10 @@ One pure extractor (`extract.py`) reads each field from the first source that ha
 
 **Sources**, in this order:
 
-1. Frontmatter: a leading `---` block. If it is not valid YAML or not a mapping, the extractor
-   itself reads its lines as metadata lines (source 2) instead, each line split at its first
-   colon, so values stay whole (`title: A | B`); relation keys there take numbers (`3`, `[3, 4]`)
-   or references. The loader never gets that far: a file whose block does not parse is broken
-   whether or not it is native-shaped (see "Native and foreign files") and is not extracted, so
-   it contributes no field at all. In such a block a key with an
-   empty value followed by indented or list lines holds a nested value the extractor cannot read:
-   the file is broken (fix the YAML by hand). Other keys of the block are kept as they are.
+1. Frontmatter: a leading `---` block. If it is not valid YAML, not a mapping or unterminated,
+   the extractor reads nothing from the file: it returns only the number from the file name and
+   the problem "the frontmatter block does not parse; fix the YAML by hand". The file is broken
+   whether or not it is native-shaped (see "Native and foreign files").
 2. Metadata lines in the header: the body from its start up to the first heading that is neither
    the first `# ` heading nor a `Status` heading. A line is read as `Key: value` when written as a
    list item (`-`, `*`), a plain line, a blockquote (`> `) or a table row (`| Key | value |`),
@@ -294,10 +290,10 @@ date every file.
 **Relations** are read only from metadata, never from body prose: a status value, frontmatter
 relation keys (integers, lists of integers, or strings parsed with the reference rules), and
 metadata-shaped lines of the header (list items, blockquotes, table rows, `Key: value` lines),
-the raw lines of a frontmatter block that is not valid YAML, and every line of a `Status`
-section (adr-tools appends `Supercedes …` there). A relation is a keyword followed by a run of
-references separated by commas, colons, `and`, `&`, table pipes, whitespace or a parenthesised
-aside such as `(team model)` (Markdown emphasis ignored); the run ends at the first other token.
+and every line of a `Status` section (adr-tools appends `Supercedes …` there). A relation is a
+keyword followed by a run of references separated by commas, colons, `and`, `&`, table pipes,
+whitespace or a parenthesised aside such as `(team model)` (Markdown emphasis ignored); the run
+ends at the first other token.
 Words before the first reference are skipped (`Supersedes: rule 1 of ADR 0001`); punctuation or
 another keyword ends them, so `Supersedes: none. See ADR 0001` holds no relation. Keywords inside
 link text are not keywords.
