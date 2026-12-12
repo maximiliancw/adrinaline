@@ -32,8 +32,9 @@ hooks = [
     # means during a release (#124). actionlint 1.7.12 predates GitHub's `$/`
     # self-repository syntax (July 2026) and rejects it, so the ignore is scoped
     # to that one call — every other `uses:` is still checked. Drop it once
-    # actionlint learns the syntax.
-    { id = "actionlint", name = "actionlint", entry = "uv run actionlint -ignore 'reusable workflow call \"\\$/\\.github/workflows/docs\\.yml\"'", language = "system", files = '^\.github/workflows/', pass_filenames = false },
+    # actionlint learns the syntax. Run via uvx, not a dev dependency, so test and
+    # docs jobs never build its sdist; bump the pin by hand (Dependabot misses it).
+    { id = "actionlint", name = "actionlint", entry = "uvx --from actionlint-py==1.7.12.25 actionlint -ignore 'reusable workflow call \"\\$/\\.github/workflows/docs\\.yml\"'", language = "system", files = '^\.github/workflows/', pass_filenames = false },
     { id = "commitizen", name = "conventional commit message", entry = "uv run cz check --commit-msg-file", language = "system", stages = ["commit-msg"] },
     { id = "pytest", name = "pytest with coverage floor", entry = "uv run pytest -q --cov", language = "system", pass_filenames = false, stages = ["pre-push"] },
     # Diff from the fork point, so commits on main since then are not counted as this branch's changes.
