@@ -918,12 +918,19 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("scope", cmd_scope, "print or edit the scope globs of an ADR")
     p.add_argument("ref")
     scope_edit = p.add_mutually_exclusive_group()
-    scope_edit.add_argument("--add", action="append", default=[], metavar="GLOB", help="add a glob")
+    # nonblank: an empty glob would be written as `scope: ['']`; `--set` alone is how to clear
     scope_edit.add_argument(
-        "--remove", action="append", default=[], metavar="GLOB", help="remove a glob"
+        "--add", action="append", default=[], type=nonblank, metavar="GLOB", help="add a glob"
     )
     scope_edit.add_argument(
-        "--set", nargs="*", metavar="GLOB", help="replace all globs (no GLOB clears them)"
+        "--remove", action="append", default=[], type=nonblank, metavar="GLOB", help="remove a glob"
+    )
+    scope_edit.add_argument(
+        "--set",
+        nargs="*",
+        type=nonblank,
+        metavar="GLOB",
+        help="replace all globs (no GLOB clears them)",
     )
 
     p = add("check", cmd_check, "validate all ADRs", reads_=True)
