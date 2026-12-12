@@ -65,7 +65,14 @@ jobs:
           uv build
           mkdir release
           uv export --format cyclonedx1.5 --no-dev --frozen > release/sbom.cdx.json
-          { echo '```'; sha256sum dist/*; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Review aid: what this release ships since the previous tag.
+          prev=$(git describe --tags --abbrev=0 HEAD^)
+          fence() { echo "$1"; echo '```'; "${@:2}"; echo '```'; }
+          {
+            fence "Commits since $prev:" git log --oneline "$prev..HEAD"
+            fence "Workflow changes since $prev (should be empty unless you made them):" git diff --stat "$prev..HEAD" -- .github
+            fence "Artifacts:" sha256sum dist/*
+          } >> "$GITHUB_STEP_SUMMARY"
       # One name per attempt: upload-artifact refuses a second upload under an
       # existing name within the same run (#122).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -125,6 +132,8 @@ jobs:
     needs: [release-please, build, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write  # the tag exists already; upload assets and publish the draft
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -132,14 +141,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: provenance-${{ needs.publish.outputs.attempt }}
-      - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write  # upload assets, publish the draft
       - env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber sbom.cdx.json provenance.sigstore.json

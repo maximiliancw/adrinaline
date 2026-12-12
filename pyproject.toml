@@ -38,7 +38,7 @@ source = "vcs"
 
 [dependency-groups]
 dev = [
-    { include-group = "release" },
+    "commitizen>=4.19.3",
     "prek>=0.5.10",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
@@ -47,7 +47,6 @@ dev = [
     "ty>=0.0.92",
     "zizmor==1.33.1",
 ]
-release = ["commitizen>=4.19.3"]
 docs = [
     "mkdocstrings-python>=2.0.10",
     "zensical>=0.0.73",
@@ -67,9 +66,6 @@ extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
-
-[tool.commitizen]
-name = "cz_conventional_commits"
 
 [tool.uv]
 required-version = ">=0.13.5"  # setup-uv reads this pin; uv audit needs 0.13.5+ (still experimental)

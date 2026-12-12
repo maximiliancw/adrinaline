@@ -7,5 +7,27 @@
   "bootstrap-sha": "79fc60ec7d0ac7ec282d6193c31f365760ada83c",
   "packages": {
     ".": {}
-  }
+  },
+  "changelog-sections": [
+    {
+      "type": "feat",
+      "section": "Features"
+    },
+    {
+      "type": "fix",
+      "section": "Bug Fixes"
+    },
+    {
+      "type": "perf",
+      "section": "Performance Improvements"
+    },
+    {
+      "type": "refactor",
+      "section": "Code Refactoring"
+    },
+    {
+      "type": "revert",
+      "section": "Reverts"
+    }
+  ]
 }
