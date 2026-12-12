@@ -54,7 +54,8 @@ docs = [
 ]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/assets", "/version.txt"]  # brand files are not part of the package; version.txt is release-please's record, hatch-vcs reads the tag
+# Not package content: brand files, and release-please's version record (hatch-vcs reads the tag).
+exclude = ["/assets", "/version.txt"]
 
 [tool.ty.src]
 # assets/brand/src has its own build-only dependencies
@@ -69,8 +70,6 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.commitizen]
 name = "cz_conventional_commits"
-version_provider = "scm"
-tag_format = "v$version"
 
 [tool.uv]
 required-version = ">=0.13.5"  # setup-uv reads this pin; uv audit needs 0.13.5+ (still experimental)

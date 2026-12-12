@@ -804,9 +804,9 @@ cites nothing.
   tests run on `ubuntu-latest` and `macos-latest` with Python 3.14. Every push
   to `main` updates a release-please release PR; merging it creates the tag
   and a draft release, then CI runs `uv build`, PyPI trusted publishing with
-  attestations, and publishes the GitHub Release (ADR 0017). Docs are built with zensical and
-  published to GitHub Pages after PyPI publishing, so they match the latest
-  release; a manual run publishes docs-only fixes.
+  attestations, and publishes the GitHub Release (ADR 0017). Docs are built
+  with zensical and published to GitHub Pages after PyPI publishing, so they
+  match the latest release; a manual run publishes docs-only fixes.
 
 ## 16. Acceptance criteria
 
