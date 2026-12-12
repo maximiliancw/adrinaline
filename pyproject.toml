@@ -54,7 +54,7 @@ docs = [
 ]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/assets"]  # brand files are not part of the package
+exclude = ["/assets", "/version.txt"]  # brand files are not part of the package; version.txt is release-please's record, hatch-vcs reads the tag
 
 [tool.ty.src]
 # assets/brand/src has its own build-only dependencies
