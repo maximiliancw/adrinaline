@@ -802,9 +802,9 @@ cites nothing.
 - CI (GitHub Actions): on pull requests, the commit-message, lint, type and
   `adr check --strict` gates and a strict docs build run on `ubuntu-latest`;
   tests run on `ubuntu-latest` and `macos-latest` with Python 3.14. Every push
-  to `main` releases when commitizen finds a bump: `uv build`, maintainer
-  approval in the `release` environment (ADR 0007), tag, PyPI trusted
-  publishing, GitHub Release (ADR 0006). Docs are built with zensical and
+  to `main` updates a release-please release PR; merging it creates the tag
+  and a draft release, then CI runs `uv build`, PyPI trusted publishing with
+  attestations, and publishes the GitHub Release (ADR 0017). Docs are built with zensical and
   published to GitHub Pages after PyPI publishing, so they match the latest
   release; a manual run publishes docs-only fixes.
 

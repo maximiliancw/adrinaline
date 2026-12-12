@@ -10,7 +10,7 @@ Report it privately through [GitHub's private vulnerability reporting](https://g
 
 ## Verifying a release
 
-Every release is built in GitHub Actions, approved by the maintainer and published to PyPI via trusted publishing. Each artifact carries a build provenance attestation:
+Every release is built in GitHub Actions, approved by the maintainer by merging the release PR, and published to PyPI via trusted publishing. Each artifact carries a build provenance attestation:
 
 ```sh
 pip download adrinaline --no-deps -d dist
@@ -27,6 +27,6 @@ The `main` branch is covered by an active repository ruleset with no bypass acto
 - The status checks `test (ubuntu-latest)`, `test (macos-latest)`, `lint`, `docs` and `dependency-review` must pass, and the branch must be up to date with `main` before merging.
 - History stays linear.
 - Deleting the branch and force-pushing to it are blocked.
-- Each release needs the maintainer's approval in the `release` environment.
+- A release happens only when the maintainer merges the release PR opened by release-please; `v*` tags can only be created by the release GitHub App.
 
 Required human reviews are off (zero approvals) because the project has a single maintainer.
