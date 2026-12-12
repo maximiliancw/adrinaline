@@ -36,7 +36,8 @@ jobs:
       # which ADR 0017 governs, and its commit message is not ours to write.
       - if: >-
           github.event.pull_request.user.login != 'dependabot[bot]'
-          && !startsWith(github.head_ref, 'release-please--')
+          && !(startsWith(github.head_ref, 'release-please--')
+               && github.event.pull_request.user.login == 'adrinaline-release-bot[bot]')
         run: uv run adr check --strict --diff "origin/$BASE_REF"
         env:
           BASE_REF: ${{ github.base_ref }}
