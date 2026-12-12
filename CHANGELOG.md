@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.1](https://github.com/maximiliancw/adrinaline/compare/v1.3.0...v1.3.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **cli:** check --fields against a fixed field list, not the printed data ([66b22a8](https://github.com/maximiliancw/adrinaline/commit/66b22a8c542fd3cc50e615f2c6088591ab8ca0d4))
+
+
+### Code Refactoring
+
+* **extract:** guard broken frontmatter inside extract() and drop dead lenient parsing ([063b401](https://github.com/maximiliancw/adrinaline/commit/063b40193137978bab7db3915e2af472b77fe0a2)), closes [#130](https://github.com/maximiliancw/adrinaline/issues/130)
+
 ## [1.3.0](https://github.com/maximiliancw/adrinaline/compare/v1.2.2...v1.3.0) (2026-12-12)
 
 
