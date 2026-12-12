@@ -32,7 +32,11 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
       # Dependabot cannot add ADR trailers, and a version bump records no decision.
-      - if: github.event.pull_request.user.login != 'dependabot[bot]'
+      # Neither can release-please: its release PR edits .release-please-manifest.json,
+      # which ADR 0017 governs, and its commit message is not ours to write.
+      - if: >-
+          github.event.pull_request.user.login != 'dependabot[bot]'
+          && !startsWith(github.head_ref, 'release-please--')
         run: uv run adr check --strict --diff "origin/$BASE_REF"
         env:
           BASE_REF: ${{ github.base_ref }}
