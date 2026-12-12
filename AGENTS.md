@@ -6,5 +6,6 @@
 - Task tracking is GitHub Issues, exclusively: `gh issue list`, `gh issue view N`,
   `gh issue create`, `gh issue close N`. Never use `tk` in this repo.
 - Work on a short-lived branch, open a PR with `gh pr create`, then `gh pr merge --auto --rebase`; it merges once CI is green. Never push to `main`.
-- Commit messages are Conventional Commits; they decide the next version (ADR 0006).
+- Commit messages are Conventional Commits; they decide the next version (ADR 0017).
+- Never auto-merge the release PR opened by release-please; the maintainer merges it.
 - Create ADRs as `proposed`; only the maintainer accepts them. When an approved plan touches proposed ADRs, list them and ask whether to accept each one.
