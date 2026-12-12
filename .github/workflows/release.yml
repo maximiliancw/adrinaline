@@ -45,6 +45,8 @@ jobs:
           enable-cache: false  # never build a release from a restored cache
       - name: Next version
         id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set +e
           next=$(uv run --locked --only-group release cz bump --get-next --yes)
@@ -53,14 +55,16 @@ jobs:
           case "$code" in
             0)  echo "tag=v$next" >> "$GITHUB_OUTPUT" ;;
             21) exit 0 ;;  # commits, but none warrants a bump
-            3)  # HEAD is already tagged, so this release exists: a dispatch resumes it (#121)
+            3)  # HEAD is already tagged, so this release exists: a dispatch resumes it (#121).
+                # The GitHub Release is the last step and needs a complete PyPI upload, so
+                # it alone means done; a PyPI 200 does not (one file of two, or a failed
+                # github-release). Docs deploy beside it: re-run them by dispatching docs.yml.
                 tag=$(git describe --tags --exact-match HEAD)
-                http=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/adrinaline/${tag#v}/json")
-                case "$http" in
-                  200) echo "::notice::$tag is already on PyPI; nothing to release"; exit 0 ;;
-                  404) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;  # half-published: resume it
-                  *)   echo "::error::PyPI answered $http for $tag"; exit 1 ;;
-                esac ;;
+                if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                  echo "::notice::$tag is already released; nothing to do (failed docs: dispatch docs.yml)"
+                  exit 0
+                fi
+                echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;
             *)  exit "$code" ;;
           esac
       - if: steps.next.outputs.tag
@@ -149,7 +153,9 @@ jobs:
           name: provenance-${{ github.run_attempt }}
           path: provenance.sigstore.json
           if-no-files-found: error
-      - run: uv publish
+      # A resumed release may already have some files on PyPI: skip those. The
+      # rebuild is reproducible, so a skipped file matches; a mismatch still fails.
+      - run: uv publish --check-url https://pypi.org/simple/
 
   docs:
     needs: publish
