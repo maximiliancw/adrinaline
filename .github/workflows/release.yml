@@ -1,126 +1,86 @@
 name: release
 
-# Every push to main releases if its commits warrant a bump (feat, fix, breaking).
-# The version lives only in the git tag (hatch-vcs); nothing is committed back.
-# The maintainer approves each release in the `release` environment before the
-# tag is pushed (ADR 0007); a rejected release leaves no tag and no package.
+# Every push to main runs release-please. An ordinary merge only opens or updates
+# the release PR. Merging the release PR is the maintainer's approval (ADR 0017):
+# release-please creates a draft GitHub Release and its tag, and the jobs below
+# build, attest, publish to PyPI and finally publish the release.
+# The version lives only in the git tag (hatch-vcs).
+#
+# Retry a failed release with "Re-run failed jobs": it keeps the release-please
+# outputs and every later step is idempotent. A full re-run is NOT a retry:
+# release-please then sees the release as done and skips everything.
 on:
   push:
     branches: [main]
-  # Retry a release without a dummy commit. A run that wedges while pending
-  # cannot be re-run ("Re-run failed jobs" needs a completed run), and this
-  # workflow has no other manual entry point. Note that dispatching does not help
-  # while a `waiting` run holds the group: `release-watchdog.yml` cancels such a
-  # run once it has blocked a newer one for 24 hours.
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: release
-  # Never cancel a release: the tag job may already have pushed the tag, and a
-  # cancelled publish leaves a tag with no package and no GitHub Release. GitHub
-  # keeps only one pending run per group, so a newer push supersedes an older
-  # *pending* run; a queued run whose commits warrant no bump exits after build
-  # without reaching the approval gate.
+  # Never cancel a release half way: the tag and draft may already exist.
   cancel-in-progress: false
 
 jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      # GITHUB_TOKEN cannot be used: a PR it opens starts no workflow, so the
+      # release PR's required checks would never run.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write  # tag, draft release, release PR branch
+          permission-pull-requests: write
+      - id: rp
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.app.outputs.token }}
+
   build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      tag: ${{ steps.next.outputs.tag }}
       # The attempt that uploaded `dist` and `release`. A `--failed` re-run skips this
       # job, so a later job must read the attempt that holds the artifacts, not its own.
       attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          fetch-depth: 0  # hatch-vcs needs the tag
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false  # never build a release from a restored cache
-      - name: Next version
-        id: next
-        run: |
-          set +e
-          next=$(uv run --locked --only-group release cz bump --get-next --yes)
-          code=$?
-          set -e
-          case "$code" in
-            0)  echo "tag=v$next" >> "$GITHUB_OUTPUT" ;;
-            21) exit 0 ;;  # commits, but none warrants a bump
-            3)  # HEAD is already tagged, so this release exists: a dispatch resumes it (#121)
-                tag=$(git describe --tags --exact-match HEAD)
-                http=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/adrinaline/${tag#v}/json")
-                case "$http" in
-                  200) echo "::notice::$tag is already on PyPI; nothing to release"; exit 0 ;;
-                  404) echo "tag=$tag" >> "$GITHUB_OUTPUT" ;;  # half-published: resume it
-                  *)   echo "::error::PyPI answered $http for $tag"; exit 1 ;;
-                esac ;;
-            *)  exit "$code" ;;
-          esac
-      - if: steps.next.outputs.tag
-        env:
-          TAG: ${{ steps.next.outputs.tag }}
-        run: |
-          # Local only, so hatch-vcs builds this version. A resumed release already has it.
-          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG"
+      - run: |
           uv build
           mkdir release
-          uv run --locked --only-group release cz changelog "$TAG" --dry-run > release/notes.md
           uv export --format cyclonedx1.5 --no-dev --frozen > release/sbom.cdx.json
-          prev=$(git describe --tags --abbrev=0 HEAD^)
-          fence() { echo "$1"; echo '```'; "${@:2}"; echo '```'; }
-          {
-            echo "## Release $TAG from $GITHUB_SHA"
-            fence "Commits since $prev:" git log --oneline "$prev..HEAD"
-            fence "Workflow changes since $prev (should be empty unless you made them):" git diff --stat "$prev..HEAD" -- .github
-            fence "Artifacts:" sha256sum dist/*
-          } >> "$GITHUB_STEP_SUMMARY"
-      # One name per attempt: a re-run of this job reuses the run, and
-      # upload-artifact refuses a second upload under a name that already exists
-      # (#122, same shape as the #120 fix in docs.yml).
-      - if: steps.next.outputs.tag
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          { echo '```'; sha256sum dist/*; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # One name per attempt: upload-artifact refuses a second upload under an
+      # existing name within the same run (#122).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ github.run_attempt }}
           path: dist/
           if-no-files-found: error
-      - if: steps.next.outputs.tag
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ github.run_attempt }}
           path: release/
           if-no-files-found: error
 
-  tag:
-    needs: build
-    if: needs.build.outputs.tag
-    runs-on: ubuntu-latest
-    environment: release  # required reviewer: the maintainer approves here
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    outputs:
-      tag: ${{ needs.build.outputs.tag }}
-      attempt: ${{ needs.build.outputs.attempt }}
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          # Create the ref, and on failure accept it only if it already points at
-          # the commit we meant to tag: a re-run must converge, a ref pointing
-          # somewhere else must still fail loudly (#123).
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" \
-            || gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" --jq .object.sha | grep -qx "$GITHUB_SHA"
-
   publish:
-    needs: tag
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi  # trusted publisher; deployments limited to main
@@ -132,7 +92,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist-${{ needs.tag.outputs.attempt }}
+          name: dist-${{ needs.build.outputs.attempt }}
           path: dist/
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -149,7 +109,9 @@ jobs:
           name: provenance-${{ github.run_attempt }}
           path: provenance.sigstore.json
           if-no-files-found: error
-      - run: uv publish
+      # A re-run skips files PyPI already has; builds are reproducible, so a
+      # mismatching file fails loudly instead.
+      - run: uv publish --check-url https://pypi.org/simple/
 
   docs:
     needs: publish
@@ -160,29 +122,25 @@ jobs:
     uses: $/.github/workflows/docs.yml
 
   github-release:
-    needs: [tag, publish]
+    needs: [release-please, build, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-${{ needs.tag.outputs.attempt }}
+          name: release-${{ needs.build.outputs.attempt }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: provenance-${{ needs.publish.outputs.attempt }}
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write  # upload assets, publish the draft
       - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.tag.outputs.tag }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
-          # Converge on a re-run: an attempt that failed while attaching assets
-          # left the release object behind, and `gh release create` has no
-          # --clobber (#123). A first run still creates the release with its
-          # assets in one call, so a published release is never without them;
-          # only an existing one has its assets (re)attached.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber sbom.cdx.json provenance.sigstore.json
-          else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md sbom.cdx.json provenance.sigstore.json
-          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber sbom.cdx.json provenance.sigstore.json
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false  # last: public only when complete
