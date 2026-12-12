@@ -32,6 +32,9 @@ jobs:
     timeout-minutes: 15
     outputs:
       tag: ${{ steps.next.outputs.tag }}
+      # The attempt that uploaded `dist` and `release`. A `--failed` re-run skips this
+      # job, so a later job must read the attempt that holds the artifacts, not its own.
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -104,6 +107,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ needs.build.outputs.tag }}
+      attempt: ${{ needs.build.outputs.attempt }}
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -123,10 +127,12 @@ jobs:
     permissions:
       id-token: write
       attestations: write
+    outputs:
+      attempt: ${{ github.run_attempt }}  # the attempt that uploaded `provenance`
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist-${{ github.run_attempt }}
+          name: dist-${{ needs.tag.outputs.attempt }}
           path: dist/
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -162,18 +168,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-${{ github.run_attempt }}
+          name: release-${{ needs.tag.outputs.attempt }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: provenance-${{ github.run_attempt }}
+          name: provenance-${{ needs.publish.outputs.attempt }}
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
         run: |
           # Converge on a re-run: an attempt that failed while attaching assets
           # left the release object behind, and `gh release create` has no
-          # --clobber (#123). Assets are attached separately so a partial upload
-          # is repaired rather than fatal.
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber sbom.cdx.json provenance.sigstore.json
+          # --clobber (#123). A first run still creates the release with its
+          # assets in one call, so a published release is never without them;
+          # only an existing one has its assets (re)attached.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber sbom.cdx.json provenance.sigstore.json
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md sbom.cdx.json provenance.sigstore.json
+          fi
