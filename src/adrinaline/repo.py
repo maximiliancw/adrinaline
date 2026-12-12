@@ -198,9 +198,9 @@ def parse_all(
     by `extract` unless it is native-shaped, its frontmatter block does not parse, or it is not
     `.md`: resolved, it joins the set with a `foreign-format` warning (plus any `conflict`);
     without a number it is a `bad-filename` warning; otherwise it is an error with the native code
-    and what extraction missed. `dates` is
-    handed to `extract.extract`. Date-named files without a number are numbered after every other
-    file (`_provisional`), and every foreign file is then read again so links to them resolve.
+    and what extraction missed. `dates` is handed to `extract.extract`. Date-named files without a
+    number are numbered after every other file (`_provisional`), and every foreign file is then
+    read again so links to them resolve.
     """
     adrs: list[Adr] = []
     problems: list[Finding] = []
@@ -249,15 +249,15 @@ def parse_all(
             continue
         if name not in provisional:  # provisional numbers shift; `adr new` must not count them
             numbers.add(number)
-        if x is None:
-            problems.append(Finding(native.code, "error", str(path), native.message))
-            continue
         base = native
         if native.code == "bad-filename":  # a foreign name: report what is wrong with the content
             try:
                 parse_adr(Path(f"{number:04d}-x.md"), text)
             except AdrError as exc:
                 base = AdrError(exc.code, exc.message.replace(f"{number:04d}-x.md", name))
+        if x is None:  # native-shaped or broken frontmatter: the native error stands
+            problems.append(Finding(base.code, "error", str(path), base.message))
+            continue
         missing = x.problems
         if not missing:
             try:

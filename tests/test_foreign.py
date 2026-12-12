@@ -255,6 +255,18 @@ def test_a_status_line_that_is_not_yaml_is_an_error_and_leaks_no_relation(initia
     assert initialized.adr("show", "1", "--json").json()["relations"] == {}
 
 
+def test_broken_frontmatter_under_a_foreign_name_reports_the_yaml_not_the_name(initialized):
+    """#116: `adr-0002-x.md` is also a bad name, but the YAML is what the author must fix first."""
+    initialized.write(
+        "docs/adr/adr-0002-x.md", "---\nstatus: superseded: [ADR-0001](./x.md)\n---\n# X\n"
+    )
+    result = initialized.adr("check", "--json")
+    assert result.code == 1
+    assert [(c, s) for c, s, p in codes(result) if p.endswith("adr-0002-x.md")] == [
+        ("no-frontmatter", "error")
+    ]
+
+
 def test_a_foreign_file_with_valid_frontmatter_is_still_foreign(initialized):
     """#116 must not swallow MADR 3: only a `---` block that does not parse is refused."""
     initialized.write(
