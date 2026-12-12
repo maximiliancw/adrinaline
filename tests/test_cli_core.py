@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from adrinaline.output import ADR_FIELDS
+
 TODAY = dt.date.today().isoformat()
 FRONTMATTER_REF = "references/frontmatter.md"
 
@@ -181,6 +183,14 @@ def test_fields_projects_json_and_rejects_unknown_names(initialized):
     assert initialized.adr("show", "2", "--raw", "--json", "--fields", "nope").code == 2
     assert initialized.adr("list", "--fields", "number").code == 2
     assert initialized.adr("show", "2", "--json", "--no-body", "--fields", "body").code == 2
+
+
+def test_fields_are_checked_against_a_fixed_list_not_the_data(initialized):
+    assert initialized.adr("list", "--status", "rejected", "--json", "--fields", "nope").code == 2
+    shown = initialized.adr("show", "1", "--json", "--fields", "number,successor").json()
+    assert shown == {"number": 1, "successor": None}
+    listed = initialized.adr("list", "--json").json()[0]
+    assert set(listed) == ADR_FIELDS  # the list stays in sync with adr_dict
 
 
 def test_missing_directory_is_a_domain_error(ws):

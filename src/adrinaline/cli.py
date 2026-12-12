@@ -26,11 +26,14 @@ from adrinaline.graph import (
 )
 from adrinaline.model import LINKABLE, Adr, AdrError, Finding, Status, bad_scope
 from adrinaline.output import (
+    ADR_FIELDS,
     EXIT_FINDINGS,
     EXIT_OK,
+    RAW_FIELDS,
     Out,
     UnknownField,
     adr_dict,
+    check_fields,
     error,
     finding_row,
     github_annotation,
@@ -364,7 +367,7 @@ def cmd_show(ctx: Ctx) -> None:
     adr = repo.resolve(adrs, ctx.args.ref)
     if ctx.args.raw:
         raw = {"path": ctx.out.rel(adr.path), "text": adr.text}
-        ctx.out.result(project(raw, ctx.args.fields), adr.text)
+        ctx.out.result(project(raw, ctx.args.fields, RAW_FIELDS), adr.text)
         return
     graph = AdrGraph(adrs)
     relations = graph.related(adr.number)
@@ -372,8 +375,10 @@ def cmd_show(ctx: Ctx) -> None:
     if relations.get("superseded-by"):
         extra["successor"] = graph.successor(adr.number)
     body = not ctx.args.no_body
+    known = ADR_FIELDS | {"successor"} | ({"body"} if body else set())
+    data = adr_dict(adr, ctx.out, relations=relations, body=body, **extra)
     ctx.out.result(
-        project(adr_dict(adr, ctx.out, relations=relations, body=body, **extra), ctx.args.fields),
+        project(data, ctx.args.fields, known),
         show_text(adr, relations, graph.nodes, ctx.out, body=body),
     )
 
@@ -471,8 +476,9 @@ def cmd_list(ctx: Ctx) -> None:
         if (not args.status or adr.status in args.status)
         and (not args.tag or set(args.tag) & set(adr.tags))
     ]
+    check_fields(args.fields, ADR_FIELDS)
     ctx.out.result(
-        [project(adr_dict(a, ctx.out), args.fields) for a in adrs],
+        [project(adr_dict(a, ctx.out), args.fields, ADR_FIELDS) for a in adrs],
         "\n".join(list_line(a, ctx.out) for a in adrs),
     )
 

@@ -152,19 +152,51 @@ def adr_dict(
     return data | extra
 
 
+# The keys `adr_dict` always writes; `show` adds "body" and "successor", `--raw` has its own two.
+ADR_FIELDS = frozenset(
+    [
+        "number",
+        "id",
+        "slug",
+        "title",
+        "status",
+        "date",
+        "path",
+        "format",
+        "provisional",
+        "tags",
+        "scope",
+        "review-by",
+        "reviewed",
+        "revisit-if",
+        "relations",
+        "meta",
+    ]
+)
+RAW_FIELDS = frozenset({"path", "text"})
+
+
 class UnknownField(Exception):
-    """A `--fields` name that the object being printed does not carry."""
+    """A `--fields` name outside the fixed field list of the command."""
 
 
-def project(data: dict[str, Any], fields: list[str] | None) -> dict[str, Any]:
-    """Keep only `fields`, in the order given. A name `data` lacks raises UnknownField, so a typo
-    is a usage error rather than a silently missing key."""
+def check_fields(fields: list[str] | None, known: frozenset[str]) -> None:
+    """Raise UnknownField for a name outside `known`, whatever the data, so a typo fails even
+    when nothing is printed."""
+    unknown = [f for f in fields or [] if f not in known]
+    if unknown:
+        raise UnknownField(", ".join(unknown))
+
+
+def project(
+    data: dict[str, Any], fields: list[str] | None, known: frozenset[str]
+) -> dict[str, Any]:
+    """Keep only `fields`, in the order given (see `check_fields`); a known name the object lacks
+    is null."""
     if not fields:
         return data
-    missing = [f for f in fields if f not in data]
-    if missing:
-        raise UnknownField(", ".join(missing))
-    return {f: data[f] for f in fields}
+    check_fields(fields, known)
+    return {f: data.get(f) for f in fields}
 
 
 def error(err: AdrError, json_mode: bool) -> int:
