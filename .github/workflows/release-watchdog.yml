@@ -34,7 +34,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAX_AGE_HOURS: ${{ inputs.max_age_hours || '24' }}
         run: |
-          set -eu
+          # pipefail: the default shell has none, and a failed `gh api` list would
+          # otherwise end the pipe quietly and leave the group wedged
+          set -euo pipefail
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs"
           pending=$(gh api "$runs?status=pending&per_page=100" --jq '.workflow_runs | length')
           if [ "$pending" = 0 ]; then
