@@ -36,7 +36,7 @@ jobs:
       # deploy-pages looks the artifact up by name within the run and requires
       # exactly one match, so a fixed name turns a re-run's upload into a duplicate
       # it refuses to choose between (#120). One name per attempt keeps it single.
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           name: github-pages-${{ github.run_attempt }}
           path: site
